@@ -1,0 +1,673 @@
+<Window x:Class="WinSpark.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:converters="clr-namespace:WinSpark.App.Converters"
+        Title="winSpark — Windows Observation Platform"
+        Height="800"
+        Width="1280"
+        MinHeight="600"
+        MinWidth="960"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.Resources>
+        <converters:NullToVisibilityConverter x:Key="NullToVisibility"/>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
+        <converters:InverseBoolConverter x:Key="InverseBool"/>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0"
+                Background="{StaticResource PrimaryBrush}"
+                Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="winSpark"
+                               FontSize="22"
+                               FontWeight="SemiBold"
+                               Foreground="White"/>
+                    <TextBlock Text="Windows Observation, Intelligence and Automation Platform"
+                               FontSize="12"
+                               Foreground="#E0F2FE"
+                               Margin="0,2,0,0"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding TotalWindowCount, StringFormat={}{0} windows}"
+                               Foreground="White"
+                               FontSize="13"
+                               HorizontalAlignment="Right"/>
+                    <TextBlock Text="{Binding LastDiscoveryTime, StringFormat=Last scan: {0}}"
+                               Foreground="#E0F2FE"
+                               FontSize="11"
+                               HorizontalAlignment="Right"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Main Content -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="8*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Panel: Applications -->
+            <Border Grid.Column="0"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,1,0"
+                    Background="{StaticResource SurfaceBrush}">
+                <DockPanel Margin="12">
+                    <TextBlock DockPanel.Dock="Top"
+                               Text="Active Applications"
+                               Style="{StaticResource PanelHeaderStyle}"/>
+                    <TextBlock DockPanel.Dock="Top"
+                               Text="{Binding Applications.Count, StringFormat={}{0} applications}"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               FontSize="12"
+                               Margin="0,0,0,8"/>
+                    <ListBox ItemsSource="{Binding Applications}"
+                             SelectedItem="{Binding SelectedApplication, Mode=TwoWay}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Image Source="{Binding Icon}"
+                                           Width="24" Height="24"
+                                           Margin="0,0,10,0"
+                                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding FriendlyName}"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="13"/>
+                                        <TextBlock Text="{Binding WindowCountDisplay}"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                    <Ellipse Grid.Column="2"
+                                             Width="8" Height="8"
+                                             Fill="{StaticResource PrimaryBrush}"
+                                             VerticalAlignment="Center"
+                                             Visibility="{Binding HasActiveWindow, Converter={StaticResource BoolToVisibility}}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- Right Panel: Tabs -->
+            <TabControl Grid.Column="1" Margin="0" Padding="0">
+                <!-- Overview Tab -->
+                <TabItem Header="Overview">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="System Overview"
+                                       Style="{StaticResource PanelHeaderStyle}"/>
+
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Total Windows" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <TextBlock Text="{Binding TotalWindowCount}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                                        <TextBlock Text="Applications" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <TextBlock Text="{Binding Applications.Count}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Discovery Time" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <TextBlock Text="{Binding DiscoveryDuration}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Text="Selected Application"
+                                       Style="{StaticResource PanelHeaderStyle}"
+                                       Margin="0,16,0,12"/>
+
+                            <Border Style="{StaticResource CardBorderStyle}"
+                                    Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedApplication.FriendlyName}"
+                                               FontSize="18" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding SelectedApplication.ProcessName}"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               Margin="0,4,0,12"/>
+                                    <TextBlock Text="Windows" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding SelectedApplicationWindows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="{StaticResource BorderBrush}"
+                                                        BorderThickness="0,0,0,1"
+                                                        Padding="0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Column="1"
+                                                                   Text="{Binding ActiveDisplay}"
+                                                                   Foreground="{StaticResource PrimaryBrush}"
+                                                                   FontSize="11"
+                                                                   Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}"/>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Select an application from the left panel."
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       Margin="0,20,0,0"
+                                       Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Window Details Tab -->
+                <TabItem Header="Window Details">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Window Details" Style="{StaticResource PanelHeaderStyle}"/>
+
+                        <ComboBox Grid.Row="1"
+                                  ItemsSource="{Binding SelectedApplicationWindows}"
+                                  SelectedItem="{Binding SelectedWindow, Mode=TwoWay}"
+                                  Margin="0,0,0,16"
+                                  MinWidth="300"
+                                  HorizontalAlignment="Left">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" MaxWidth="500"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                                      Visibility="{Binding SelectedWindow, Converter={StaticResource NullToVisibility}}">
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="160"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Title" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedWindow.Title}" TextWrapping="Wrap" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Process" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedWindow.FriendlyName}" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Process Name" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedWindow.ProcessName}" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Process ID" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedWindow.ProcessId}" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Window Handle" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SelectedWindow.Handle}" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Executable Path" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SelectedWindow.ExecutablePath}" TextWrapping="Wrap" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Memory" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding SelectedWindow.MemoryDisplay}" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="7" Grid.Column="0" Text="CPU" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding SelectedWindow.CpuDisplay}" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="8" Grid.Column="0" Text="Start Time" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="8" Grid.Column="1" Text="{Binding SelectedWindow.StartTimeDisplay}" Margin="0,4"/>
+
+                                    <TextBlock Grid.Row="9" Grid.Column="0" Text="State" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4"/>
+                                    <TextBlock Grid.Row="9" Grid.Column="1" Text="{Binding SelectedWindow.StateDisplay}" Margin="0,4"/>
+                                </Grid>
+                            </Border>
+                        </ScrollViewer>
+
+                        <TextBlock Grid.Row="2"
+                                   Text="Select an application and window to view details."
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Visibility="{Binding SelectedWindow, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                    </Grid>
+                </TabItem>
+
+                <!-- Controls Tab -->
+                <TabItem Header="Controls">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="UI Automation Controls (Read-Only)"
+                                   Style="{StaticResource PanelHeaderStyle}"/>
+
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+                            <Button Content="Re-analyze"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Command="{Binding AnalyzeSelectedWindowCommand}"
+                                    IsEnabled="{Binding IsAnalyzing, Converter={StaticResource InverseBool}}"
+                                    Margin="0,0,12,0"/>
+                            <TextBlock Text="{Binding IntelligenceStatus}"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <TreeView Grid.Row="2"
+                                  ItemsSource="{Binding ControlTree}"
+                                  Visibility="{Binding RootControl, Converter={StaticResource NullToVisibility}}">
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{Binding TypeDisplay}"
+                                                   Foreground="{StaticResource PrimaryBrush}"
+                                                   FontSize="11"/>
+                                        <TextBlock Text="{Binding Value, StringFormat=' — {0}'}"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontSize="11"
+                                                   Visibility="{Binding Value, Converter={StaticResource NullToVisibility}}"/>
+                                    </StackPanel>
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                        </TreeView>
+
+                        <TextBlock Grid.Row="2"
+                                   Text="No controls available. Select a window with UI Automation support."
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Visibility="{Binding RootControl, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                    </Grid>
+                </TabItem>
+
+                <!-- Events Tab -->
+                <TabItem Header="Events">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Real-Time Event Stream"
+                                   Style="{StaticResource PanelHeaderStyle}"/>
+
+                        <DataGrid Grid.Row="1"
+                                  ItemsSource="{Binding Events}"
+                                  AutoGenerateColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="100"/>
+                                <DataGridTextColumn Header="Event" Binding="{Binding EventTypeDisplay}" Width="140"/>
+                                <DataGridTextColumn Header="Process" Binding="{Binding ProcessName}" Width="120"/>
+                                <DataGridTextColumn Header="PID" Binding="{Binding ProcessId}" Width="60"/>
+                                <DataGridTextColumn Header="Title" Binding="{Binding WindowTitle}" Width="*"/>
+                                <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="200"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </TabItem>
+
+                <!-- Logs Tab -->
+                <TabItem Header="Logs">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Application Logs"
+                                   Style="{StaticResource PanelHeaderStyle}"/>
+
+                        <Button Grid.Row="1"
+                                Content="Refresh Logs"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding RefreshLogsCommand}"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,12"/>
+
+                        <DataGrid Grid.Row="2"
+                                  ItemsSource="{Binding Logs}"
+                                  AutoGenerateColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="100"/>
+                                <DataGridTextColumn Header="Level" Binding="{Binding Level}" Width="80"/>
+                                <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="180"/>
+                                <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </TabItem>
+
+                <!-- Automation Dashboard -->
+                <TabItem Header="Automation">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="Automation Dashboard" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,8,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Active Rules" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <TextBlock Text="{Binding EnabledRuleCount}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
+                                        <TextBlock Text="{Binding TotalRuleCount, StringFormat={}{0} total}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Margin="0,0,8,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Notifications" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <TextBlock Text="{Binding NotificationCount}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Margin="0,0,8,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Audit Success" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <TextBlock Text="{Binding AuditSuccessCount}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="3" Style="{StaticResource CardBorderStyle}">
+                                    <StackPanel>
+                                        <TextBlock Text="Audit Failures" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <TextBlock Text="{Binding AuditFailureCount}" FontSize="28" FontWeight="SemiBold" Foreground="#EF4444"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                            <TextBlock Text="Observe → Understand → Interact → Automate" Margin="0,20,0,0" Foreground="{StaticResource TextSecondaryBrush}" FontStyle="Italic"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Rule Manager -->
+                <TabItem Header="Rules">
+                    <Grid Margin="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*"/>
+                            <ColumnDefinition Width="3*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <DockPanel Grid.Column="0" Margin="0,0,16,0">
+                            <TextBlock DockPanel.Dock="Top" Text="Automation Rules" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
+                                <Button Content="Refresh" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshRulesCommand}" Margin="0,0,8,0"/>
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRule, Mode=TwoWay}" AutoGenerateColumns="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                                    <DataGridTextColumn Header="Status" Binding="{Binding StatusDisplay}" Width="80"/>
+                                    <DataGridTextColumn Header="Trigger" Binding="{Binding TriggerDisplay}" Width="120"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+
+                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="Rule Builder" Style="{StaticResource PanelHeaderStyle}"/>
+                                <Border Style="{StaticResource CardBorderStyle}">
+                                    <StackPanel>
+                                        <TextBlock Text="Name" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding NewRuleName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+                                        <TextBlock Text="Description" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding NewRuleDescription, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+                                        <TextBlock Text="Search components" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding RuleBuilderSearch, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+                                        <TextBlock Text="Trigger (IF)" Margin="0,0,0,4"/>
+                                        <ComboBox ItemsSource="{Binding AvailableTriggers}" SelectedItem="{Binding SelectedTrigger, Mode=TwoWay}"
+                                                  DisplayMemberPath="Label" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedTrigger.Description}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                        <TextBlock Text="Condition (AND)" Margin="0,0,0,4"/>
+                                        <ComboBox ItemsSource="{Binding AvailableConditions}" SelectedItem="{Binding SelectedCondition, Mode=TwoWay}"
+                                                  DisplayMemberPath="Label" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedCondition.Description}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                        <TextBlock Text="Process Name Filter (optional)" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding RuleParameterProcessName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+                                        <TextBlock Text="Action (THEN)" Margin="0,0,0,4"/>
+                                        <ComboBox ItemsSource="{Binding AvailableActions}" SelectedItem="{Binding SelectedAction, Mode=TwoWay}"
+                                                  DisplayMemberPath="Label" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedAction.Description}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                        <TextBlock Text="Action Message" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding RuleParameterMessage, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+                                        <CheckBox Content="Enabled" IsChecked="{Binding NewRuleEnabled}" Margin="0,0,0,12"/>
+                                        <Button Content="Create Rule" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding CreateRuleCommand}" HorizontalAlignment="Left"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="Selected Rule" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,12"/>
+                                <Border Style="{StaticResource CardBorderStyle}" Visibility="{Binding SelectedRule, Converter={StaticResource NullToVisibility}}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding SelectedRule.Name}" FontSize="16" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding SelectedRule.Description}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,8"/>
+                                        <TextBlock Text="{Binding SelectedRule.TriggerDisplay, StringFormat=IF {0}}"/>
+                                        <TextBlock Text="{Binding SelectedRule.ConditionsDisplay, StringFormat=AND {0}}" Margin="0,4,0,0"/>
+                                        <TextBlock Text="{Binding SelectedRule.ActionsDisplay, StringFormat=THEN {0}}" Margin="0,4,0,12"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Toggle Enable" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ToggleRuleEnabledCommand}" CommandParameter="{Binding SelectedRule}" Margin="0,0,8,0"/>
+                                            <Button Content="Delete" Command="{Binding DeleteRuleCommand}" CommandParameter="{Binding SelectedRule}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </TabItem>
+
+                <!-- Notifications -->
+                <TabItem Header="Notifications">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Notification Center" Style="{StaticResource PanelHeaderStyle}"/>
+                        <Button Grid.Row="1" Content="Refresh" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshNotificationsCommand}" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                        <DataGrid Grid.Row="2" ItemsSource="{Binding Notifications}" AutoGenerateColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="80"/>
+                                <DataGridTextColumn Header="App" Binding="{Binding ApplicationName}" Width="140"/>
+                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="200"/>
+                                <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </TabItem>
+
+                <!-- Application Profile -->
+                <TabItem Header="Profile">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="Application Profile" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                <Button Content="Build Profile" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding BuildProfileCommand}" Margin="0,0,12,0"/>
+                                <TextBlock Text="{Binding ProfileStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                            <Border Style="{StaticResource CardBorderStyle}" Visibility="{Binding CurrentProfile, Converter={StaticResource NullToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding CurrentProfile.FriendlyName}" FontSize="18" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding CurrentProfile.ProcessName}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,12"/>
+                                    <TextBlock Text="Detected Controls" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding ProfileControls}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                    <TextBlock Text="{Binding ControlType}" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                                                    <TextBlock Text="{Binding Count, StringFormat=({0})}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="Detected Patterns" FontWeight="SemiBold" Margin="0,12,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding ProfilePatterns}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" Margin="0,2" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="Automation Capabilities" FontWeight="SemiBold" Margin="0,12,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding ProfileCapabilities}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" Margin="0,2" Foreground="{StaticResource PrimaryBrush}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Action Console -->
+                <TabItem Header="Action Console">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Action Console" Style="{StaticResource PanelHeaderStyle}"/>
+                        <TextBlock Grid.Row="1" Text="{Binding ActionConsoleStatus}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,12"/>
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,12">
+                            <Button Content="Bring To Front" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ExecuteBringToFrontCommand}" Margin="0,0,8,0"/>
+                            <Button Content="Activate" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ExecuteActivateCommand}" Margin="0,0,8,0"/>
+                            <TextBox Text="{Binding ActionConsoleInput, UpdateSourceTrigger=PropertyChanged}" Width="200" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <Button Content="Inject Text" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ExecuteInjectTextCommand}"/>
+                        </StackPanel>
+                        <DataGrid Grid.Row="3" ItemsSource="{Binding ActionConsole}" AutoGenerateColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="100"/>
+                                <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="150"/>
+                                <DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="*"/>
+                                <DataGridTextColumn Header="Result" Binding="{Binding ResultDisplay}" Width="80"/>
+                                <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="200"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </TabItem>
+
+                <!-- Safety & Retention -->
+                <TabItem Header="Safety">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="Automation Safety" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <CheckBox Content="Require confirmation for dangerous actions"
+                                              IsChecked="{Binding RequireDangerousConfirmation}" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Action Allowlist (dangerous actions bypass confirmation when checked)" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <TextBox Text="{Binding AllowlistSearch, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding SafetyAllowlistItems}" AutoGenerateColumns="False" MaxHeight="240">
+                                        <DataGrid.Columns>
+                                            <DataGridCheckBoxColumn Header="Allow" Binding="{Binding IsAllowlisted, Mode=TwoWay}" Width="60"/>
+                                            <DataGridTextColumn Header="Action" Binding="{Binding DisplayName}" Width="*"/>
+                                            <DataGridTextColumn Header="Level" Binding="{Binding Level}" Width="100"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Data Retention" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="Retention period (days): 30, 60, 90, or custom" Margin="0,0,0,4"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                        <Button Content="30 days" Command="{Binding SetRetentionDaysCommand}" CommandParameter="30" Margin="0,0,8,0"/>
+                                        <Button Content="60 days" Command="{Binding SetRetentionDaysCommand}" CommandParameter="60" Margin="0,0,8,0"/>
+                                        <Button Content="90 days" Command="{Binding SetRetentionDaysCommand}" CommandParameter="90" Margin="0,0,8,0"/>
+                                        <TextBox Text="{Binding RetentionDays, UpdateSourceTrigger=PropertyChanged}" Width="60" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <Button Content="Apply Retention Now" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ApplyRetentionNowCommand}" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                                </StackPanel>
+                            </Border>
+
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Save Safety Settings" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveSafetySettingsCommand}" Margin="0,0,12,0"/>
+                                <TextBlock Text="{Binding SafetyStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Audit Trail -->
+                <TabItem Header="Audit">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Automation Audit Trail" Style="{StaticResource PanelHeaderStyle}"/>
+                        <Button Grid.Row="1" Content="Refresh" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshAuditTrailCommand}" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                        <DataGrid Grid.Row="2" ItemsSource="{Binding AuditTrail}" AutoGenerateColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="100"/>
+                                <DataGridTextColumn Header="Rule" Binding="{Binding RuleName}" Width="120"/>
+                                <DataGridTextColumn Header="Action" Binding="{Binding ActionName}" Width="140"/>
+                                <DataGridTextColumn Header="Process" Binding="{Binding TargetProcessName}" Width="100"/>
+                                <DataGridTextColumn Header="Result" Binding="{Binding ResultDisplay}" Width="80"/>
+                                <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+        </Grid>
+
+        <!-- Status Bar -->
+        <Border Grid.Row="2"
+                Background="{StaticResource SurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="16,8">
+            <TextBlock Text="{Binding StatusMessage}"
+                       FontSize="12"
+                       Foreground="{StaticResource TextSecondaryBrush}"/>
+        </Border>
+    </Grid>
+</Window>
