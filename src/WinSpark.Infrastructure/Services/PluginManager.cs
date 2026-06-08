@@ -11,6 +11,7 @@ public sealed class PluginManager : IPluginManager
     private readonly IPluginRegistry _registry;
     private readonly IAutomationComponentRegistry _componentRegistry;
     private readonly PluginAssemblyLoader _assemblyLoader;
+    private readonly PluginManifestLoader _manifestLoader;
     private readonly ILogger<PluginManager> _logger;
     private readonly ConcurrentDictionary<string, PluginHealthInfo> _health = new(StringComparer.OrdinalIgnoreCase);
 
@@ -18,11 +19,13 @@ public sealed class PluginManager : IPluginManager
         IPluginRegistry registry,
         IAutomationComponentRegistry componentRegistry,
         PluginAssemblyLoader assemblyLoader,
+        PluginManifestLoader manifestLoader,
         ILogger<PluginManager> logger)
     {
         _registry = registry;
         _componentRegistry = componentRegistry;
         _assemblyLoader = assemblyLoader;
+        _manifestLoader = manifestLoader;
         _logger = logger;
     }
 
@@ -33,6 +36,13 @@ public sealed class PluginManager : IPluginManager
         var loadedFromDisk = _assemblyLoader.LoadPluginsFromDirectories(_registry);
         if (loadedFromDisk > 0)
             _logger.LogInformation("Discovered {Count} plugin(s) from disk", loadedFromDisk);
+
+        foreach (var directory in _assemblyLoader.GetPluginDirectories())
+        {
+            LogManifestIfPresent(directory);
+            foreach (var subDirectory in Directory.EnumerateDirectories(directory))
+                LogManifestIfPresent(subDirectory);
+        }
 
         foreach (var plugin in _registry.Plugins)
         {
@@ -97,6 +107,13 @@ public sealed class PluginManager : IPluginManager
                 _logger.LogWarning(ex, "Plugin shutdown failed: {Name}", plugin.Name);
             }
         }
+    }
+
+    private void LogManifestIfPresent(string directory)
+    {
+        var manifest = _manifestLoader.TryReadFromDirectory(directory);
+        if (manifest is not null)
+            _logger.LogInformation("Plugin manifest loaded: {Name} v{Version}", manifest.Metadata.Name, manifest.Version.Version);
     }
 
     private void RegisterAnalyzerComponents(IWindowAnalyzer analyzer)

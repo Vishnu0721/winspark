@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>WinSpark.PluginSDK</RootNamespace>
+    <AssemblyName>WinSpark.PluginSDK</AssemblyName>
+    <Description>Official SDK for building winSpark plugins.</Description>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WinSpark.Domain\WinSpark.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

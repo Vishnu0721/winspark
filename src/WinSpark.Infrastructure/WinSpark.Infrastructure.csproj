@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\WinSpark.Domain\WinSpark.Domain.csproj" />
+    <ProjectReference Include="..\WinSpark.AI\WinSpark.AI.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -13,6 +13,9 @@
   <ItemGroup>
     <ProjectReference Include="..\WinSpark.Domain\WinSpark.Domain.csproj" />
     <ProjectReference Include="..\WinSpark.Infrastructure\WinSpark.Infrastructure.csproj" />
+    <ProjectReference Include="..\WinSpark.AI\WinSpark.AI.csproj" />
+    <ProjectReference Include="..\..\plugins\SampleNotepadPlugin\SampleNotepadPlugin.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\plugins\SampleCalculatorPlugin\SampleCalculatorPlugin.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,5 +26,15 @@
     <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
     <PackageReference Include="Serilog.Sinks.Debug" Version="3.0.0" />
   </ItemGroup>
+
+  <Target Name="CopyPluginsToOutput" AfterTargets="Build">
+    <ItemGroup>
+      <PluginFiles Include="$(ProjectDir)plugins\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginFiles)"
+          DestinationFiles="@(PluginFiles->'$(OutDir)plugins\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'@(PluginFiles)' != ''" />
+  </Target>
 
 </Project>

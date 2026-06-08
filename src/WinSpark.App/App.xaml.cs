@@ -40,6 +40,7 @@ public partial class App : Application
                     services.AddWinSparkInfrastructure();
                     services.AddSingleton<WinSpark.App.Services.WindowPresentationMapper>();
                     services.AddSingleton<WinSpark.App.Services.AutomationComponentCatalog>();
+                    services.AddSingleton<WinSpark.App.Services.PluginRuleCatalogService>();
                     services.AddSingleton<WinSpark.Domain.Interfaces.Automation.ISafetyConfirmationProvider, WinSpark.App.Services.WpfSafetyConfirmationProvider>();
                     services.AddSingleton<MainViewModel>();
                     services.AddSingleton<MainWindow>();
@@ -59,8 +60,11 @@ public partial class App : Application
 
             Log.Information("winSpark application starting");
 
+            var mainViewModel = Services.GetRequiredService<MainViewModel>();
+            mainViewModel.RefreshPluginContributions();
+
             var mainWindow = Services.GetRequiredService<MainWindow>();
-            mainWindow.DataContext = Services.GetRequiredService<MainViewModel>();
+            mainWindow.DataContext = mainViewModel;
             mainWindow.Show();
         }
         catch (Exception ex)

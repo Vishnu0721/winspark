@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>SampleNotepadPlugin</AssemblyName>
+    <RootNamespace>WinSpark.Plugins.SampleNotepad</RootNamespace>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PluginOutputDir>$(MSBuildThisFileDirectory)..\..\src\WinSpark.App\plugins\SampleNotepadPlugin\</PluginOutputDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WinSpark.PluginSDK\WinSpark.PluginSDK.csproj" />
+  </ItemGroup>
+
+  <Target Name="CopyPluginToApp" AfterTargets="Build">
+    <MakeDir Directories="$(PluginOutputDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginOutputDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetDir)WinSpark.PluginSDK.dll" DestinationFolder="$(PluginOutputDir)" SkipUnchangedFiles="true" Condition="Exists('$(TargetDir)WinSpark.PluginSDK.dll')" />
+    <Copy SourceFiles="$(TargetDir)WinSpark.Domain.dll" DestinationFolder="$(PluginOutputDir)" SkipUnchangedFiles="true" Condition="Exists('$(TargetDir)WinSpark.Domain.dll')" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)plugin.json" DestinationFolder="$(PluginOutputDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)plugin.json')" />
+  </Target>
+
+</Project>

@@ -139,7 +139,7 @@ public sealed class WindowDiscoveryEngine : IWindowDiscoveryEngine, IDisposable
                 }
 
                 var metrics = _processMetrics.GetMetrics(native.ProcessId);
-                var friendlyName = _nameFormatter.FormatFriendlyName(processInfo.ProcessName, native.Title);
+                var friendlyName = _nameFormatter.FormatFriendlyName(processInfo.ProcessName, native.Title, native.ProcessId);
 
                 windows.Add(new WindowInfo
                 {

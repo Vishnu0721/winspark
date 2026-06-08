@@ -22,6 +22,7 @@ public partial class MainViewModel
     private ITextInjectionEngine _textInjectionEngine = null!;
     private IAuditTrailRepository _auditTrailRepository = null!;
     private AutomationComponentCatalog _ruleCatalog = null!;
+    private PluginRuleCatalogService _pluginRuleCatalog = null!;
 
     // Automation Dashboard
     [ObservableProperty] private int _enabledRuleCount;
@@ -41,6 +42,8 @@ public partial class MainViewModel
     [ObservableProperty] private string _ruleParameterProcessName = string.Empty;
     [ObservableProperty] private string _ruleParameterMessage = "Automation rule executed";
     [ObservableProperty] private bool _newRuleEnabled = true;
+    [ObservableProperty] private SuggestedRuleItem? _selectedSuggestedRule;
+    [ObservableProperty] private string _suggestedRuleStatus = "Import rules contributed by plugins.";
 
     // Application Profile
     [ObservableProperty] private string _profileStatus = "Select an application and click Build Profile.";
@@ -62,6 +65,7 @@ public partial class MainViewModel
     public ObservableCollection<CatalogItem> AvailableTriggers { get; } = [];
     public ObservableCollection<CatalogItem> AvailableConditions { get; } = [];
     public ObservableCollection<CatalogItem> AvailableActions { get; } = [];
+    public ObservableCollection<SuggestedRuleItem> SuggestedRules { get; } = [];
 
     private Dictionary<string, string> _triggerNameMap = new();
     private Dictionary<string, string> _conditionNameMap = new();
@@ -75,7 +79,8 @@ public partial class MainViewModel
         IWindowActionService windowActionService,
         ITextInjectionEngine textInjectionEngine,
         IAuditTrailRepository auditTrailRepository,
-        AutomationComponentCatalog ruleCatalog)
+        AutomationComponentCatalog ruleCatalog,
+        PluginRuleCatalogService pluginRuleCatalog)
     {
         _ruleEngine = ruleEngine;
         _componentRegistry = componentRegistry;
@@ -85,18 +90,46 @@ public partial class MainViewModel
         _textInjectionEngine = textInjectionEngine;
         _auditTrailRepository = auditTrailRepository;
         _ruleCatalog = ruleCatalog;
+        _pluginRuleCatalog = pluginRuleCatalog;
 
-        _triggerNameMap = _componentRegistry.GetTriggerDescriptors().ToDictionary(d => d.TypeId, d => d.DisplayName);
-        _conditionNameMap = _componentRegistry.GetConditionDescriptors().ToDictionary(d => d.TypeId, d => d.DisplayName);
-        _actionNameMap = _componentRegistry.GetActionDescriptors().ToDictionary(d => d.TypeId, d => d.DisplayName);
-
+        RefreshComponentNameMaps();
         RefreshRuleBuilderCatalog();
+        RefreshSuggestedRules();
 
         _ruleEngine.RuleExecuted += OnRuleExecuted;
         _notificationEngine.NotificationReceived += OnNotificationReceived;
     }
 
-    partial void OnRuleBuilderSearchChanged(string value) => RefreshRuleBuilderCatalog();
+    partial void OnRuleBuilderSearchChanged(string value)
+    {
+        RefreshRuleBuilderCatalog();
+        RefreshSuggestedRules();
+    }
+
+    private void RefreshComponentNameMaps()
+    {
+        _triggerNameMap = _componentRegistry.GetTriggerDescriptors().ToDictionary(d => d.TypeId, d => d.DisplayName);
+        _conditionNameMap = _componentRegistry.GetConditionDescriptors().ToDictionary(d => d.TypeId, d => d.DisplayName);
+        _actionNameMap = _componentRegistry.GetActionDescriptors().ToDictionary(d => d.TypeId, d => d.DisplayName);
+    }
+
+    public void RefreshPluginContributions()
+    {
+        RefreshComponentNameMaps();
+        RefreshRuleBuilderCatalog();
+        RefreshSuggestedRules();
+    }
+
+    private void RefreshSuggestedRules()
+    {
+        SuggestedRules.Clear();
+        foreach (var item in _pluginRuleCatalog.GetSuggestedRules(RuleBuilderSearch))
+            SuggestedRules.Add(item);
+
+        SuggestedRuleStatus = SuggestedRules.Count > 0
+            ? $"{SuggestedRules.Count} suggested rule(s) from plugins"
+            : "No plugin-suggested rules found. Install plugins to contribute rules.";
+    }
 
     private void RefreshRuleBuilderCatalog()
     {
@@ -167,6 +200,46 @@ public partial class MainViewModel
             }
             UpdateAutomationDashboard();
         });
+    }
+
+    [RelayCommand]
+    private void ImportSuggestedRule(SuggestedRuleItem? item)
+    {
+        if (item is null) return;
+
+        var rule = item.Rule;
+        NewRuleName = rule.Name;
+        NewRuleDescription = string.IsNullOrWhiteSpace(rule.Description)
+            ? $"Imported from {item.PluginName}"
+            : rule.Description;
+        NewRuleEnabled = rule.IsEnabled;
+
+        SelectedTrigger = AvailableTriggers.FirstOrDefault(t => t.TypeId == rule.Trigger.TypeId)
+            ?? AvailableTriggers.FirstOrDefault();
+
+        var firstCondition = rule.Conditions.FirstOrDefault();
+        if (firstCondition is not null)
+        {
+            SelectedCondition = AvailableConditions.FirstOrDefault(c => c.TypeId == firstCondition.TypeId)
+                ?? AvailableConditions.FirstOrDefault();
+
+            if (firstCondition.Parameters.TryGetValue("processName", out var processName))
+                RuleParameterProcessName = processName;
+            else if (firstCondition.Parameters.TryGetValue("text", out var text))
+                RuleParameterProcessName = text;
+        }
+
+        var firstAction = rule.Actions.FirstOrDefault();
+        if (firstAction is not null)
+        {
+            SelectedAction = AvailableActions.FirstOrDefault(a => a.TypeId == firstAction.TypeId)
+                ?? AvailableActions.FirstOrDefault();
+
+            if (firstAction.Parameters.TryGetValue("message", out var message))
+                RuleParameterMessage = message;
+        }
+
+        SuggestedRuleStatus = $"Imported '{rule.Name}' from {item.PluginName}. Review and click Create Rule.";
     }
 
     [RelayCommand]

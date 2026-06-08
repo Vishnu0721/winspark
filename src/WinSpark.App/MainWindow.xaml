@@ -476,6 +476,31 @@
                                     </StackPanel>
                                 </Border>
 
+                                <TextBlock Text="Plugin Suggested Rules" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,12"/>
+                                <TextBlock Text="{Binding SuggestedRuleStatus}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,8"/>
+                                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Top"
+                                                Content="Import Selected Rule"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                Command="{Binding ImportSuggestedRuleCommand}"
+                                                CommandParameter="{Binding SelectedSuggestedRule}"
+                                                HorizontalAlignment="Left"
+                                                Margin="0,0,0,8"/>
+                                        <DataGrid ItemsSource="{Binding SuggestedRules}"
+                                                  SelectedItem="{Binding SelectedSuggestedRule, Mode=TwoWay}"
+                                                  AutoGenerateColumns="False"
+                                                  MaxHeight="200">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Rule" Binding="{Binding Name}" Width="*"/>
+                                                <DataGridTextColumn Header="Plugin" Binding="{Binding PluginName}" Width="140"/>
+                                                <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="120"/>
+                                                <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="200"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </DockPanel>
+                                </Border>
+
                                 <TextBlock Text="Selected Rule" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,12"/>
                                 <Border Style="{StaticResource CardBorderStyle}" Visibility="{Binding SelectedRule, Converter={StaticResource NullToVisibility}}">
                                     <StackPanel>
@@ -630,6 +655,108 @@
                                 <Button Content="Save Safety Settings" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveSafetySettingsCommand}" Margin="0,0,12,0"/>
                                 <TextBlock Text="{Binding SafetyStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
                             </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- AI Intelligence -->
+                <TabItem Header="AI">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="AI Intelligence" Style="{StaticResource PanelHeaderStyle}"/>
+
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <CheckBox Content="Enable AI Intelligence Layer" IsChecked="{Binding AiEnabled}" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Active Provider" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <ComboBox ItemsSource="{Binding AiProviders}" DisplayMemberPath="DisplayName"
+                                              SelectedValuePath="ProviderId" SelectedValue="{Binding SelectedAiProviderId}" Margin="0,0,0,12"/>
+                                    <TextBlock Text="API Key (stored encrypted, leave blank to keep existing)" Margin="0,0,0,4"/>
+                                    <TextBox Text="{Binding AiApiKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Default Model" Margin="0,0,0,4"/>
+                                    <TextBox Text="{Binding AiDefaultModel, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                        <TextBlock Text="Max Tokens:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox Text="{Binding AiMaxTokens, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="0,0,16,0"/>
+                                        <TextBlock Text="Rate Limit/min:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox Text="{Binding AiRateLimitPerMinute, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
+                                    </StackPanel>
+                                    <CheckBox Content="Allow sensitive data in AI prompts (not recommended)" IsChecked="{Binding AiAllowSensitiveData}" Margin="0,0,0,12"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Save AI Settings" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveAiSettingsCommand}" Margin="0,0,12,0"/>
+                                        <Button Content="Check Provider Health" Command="{Binding CheckAiProviderHealthCommand}" Margin="0,0,12,0"/>
+                                        <TextBlock Text="{Binding AiStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Usage Metrics" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding AiTotalRequests, StringFormat=Requests: {0}}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding AiTotalTokens, StringFormat=Tokens: {0}}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding AiTotalCost, StringFormat=Estimated Cost (USD): {0:F4}}" Margin="0,0,0,8"/>
+                                    <Button Content="Refresh Metrics" Command="{Binding RefreshAiMetricsCommand}" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Desktop Context" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding AiContextSummary}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <Button Content="Capture Context Snapshot" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshAiContextCommand}" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Natural Language Automation" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBox Text="{Binding NaturalLanguageInput, UpdateSourceTrigger=PropertyChanged}" Height="60" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,8"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Button Content="Generate Draft Rule" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ProcessNaturalLanguageIntentCommand}" Margin="0,0,12,0"/>
+                                        <Button Content="Approve Draft (Required)" Command="{Binding ApproveDraftRuleCommand}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding IntentResult}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <TextBox Text="{Binding DraftRulePreview}" IsReadOnly="True" Height="120" TextWrapping="Wrap" FontFamily="Consolas"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Recommendations" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Refresh Recommendations" Command="{Binding RefreshAiRecommendationsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding AiRecommendations}" AutoGenerateColumns="False" MaxHeight="180">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="100"/>
+                                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                            <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                            <DataGridTemplateColumn Header="Action" Width="80">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="Dismiss" Command="{Binding DataContext.DismissAiRecommendationCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Event Analysis" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel>
+                                    <Button Content="Analyze Recent Events" Command="{Binding RefreshAiEventAnalysisCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding AiEventAnalyses}" AutoGenerateColumns="False" MaxHeight="200">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Event" Binding="{Binding EventType}" Width="120"/>
+                                            <DataGridTextColumn Header="Process" Binding="{Binding ProcessName}" Width="100"/>
+                                            <DataGridTextColumn Header="Importance" Binding="{Binding ImportanceScore, StringFormat={}{0:F2}}" Width="80"/>
+                                            <DataGridTextColumn Header="Priority" Binding="{Binding PriorityScore, StringFormat={}{0:F2}}" Width="80"/>
+                                            <DataGridTextColumn Header="Summary" Binding="{Binding ContextSummary}" Width="*"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>

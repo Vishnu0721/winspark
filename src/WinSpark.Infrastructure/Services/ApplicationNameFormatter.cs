@@ -5,6 +5,10 @@ namespace WinSpark.Infrastructure.Services;
 
 public sealed class ApplicationNameFormatter : IApplicationNameFormatter
 {
+    private readonly IUwpPackageResolver _uwpResolver;
+
+    public ApplicationNameFormatter(IUwpPackageResolver uwpResolver) => _uwpResolver = uwpResolver;
+
     private static readonly Dictionary<string, string> KnownNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["chrome"] = "Chrome",
@@ -20,15 +24,15 @@ public sealed class ApplicationNameFormatter : IApplicationNameFormatter
         ["code"] = "VS Code",
         ["notepad"] = "Notepad",
         ["explorer"] = "File Explorer",
-        ["applicationframehost"] = "UWP App",
         ["systemsettings"] = "Settings",
+        ["calculatorapp"] = "Calculator",
         ["taskmgr"] = "Task Manager",
         ["spotify"] = "Spotify",
         ["slack"] = "Slack",
         ["discord"] = "Discord"
     };
 
-    public string FormatFriendlyName(string processName, string? windowTitle = null)
+    public string FormatFriendlyName(string processName, string? windowTitle = null, int processId = 0)
     {
         if (string.IsNullOrWhiteSpace(processName))
             return "Unknown";
@@ -36,6 +40,10 @@ public sealed class ApplicationNameFormatter : IApplicationNameFormatter
         var baseName = processName;
         if (baseName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             baseName = baseName[..^4];
+
+        var uwpName = _uwpResolver.ResolveDisplayName(processName, windowTitle, processId);
+        if (uwpName is not null)
+            return uwpName;
 
         if (KnownNames.TryGetValue(baseName, out var known))
             return known;

@@ -26,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\WinSpark.Domain\WinSpark.Domain.csproj" />
     <ProjectReference Include="..\..\src\WinSpark.Infrastructure\WinSpark.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\WinSpark.AI\WinSpark.AI.csproj" />
   </ItemGroup>
 
 </Project>

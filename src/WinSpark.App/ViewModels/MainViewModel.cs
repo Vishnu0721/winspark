@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using WinSpark.App.Services;
+using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Automation;
 using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Interfaces.Repositories;
@@ -75,6 +76,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IAutomationSafetyPolicy safetyPolicy,
         IRetentionService retentionService,
         AutomationComponentCatalog componentCatalog,
+        PluginRuleCatalogService pluginRuleCatalog,
+        IAIGateway aiGateway,
+        IAISafetyService aiSafetyService,
+        IDesktopContextEngine contextEngine,
+        IIntentProcessor intentProcessor,
+        IRecommendationEngine recommendationEngine,
+        IEventAnalysisEngine eventAnalysisEngine,
+        IAIProviderRepository aiProviderRepository,
+        ISettingsRepository settingsRepository,
+        IIntentHistoryRepository intentHistoryRepository,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -86,8 +97,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _dispatcher = Application.Current.Dispatcher;
 
         InitializeAutomation(ruleEngine, componentRegistry, notificationEngine, profilingService,
-            windowActionService, textInjectionEngine, auditTrailRepository, componentCatalog);
+            windowActionService, textInjectionEngine, auditTrailRepository, componentCatalog, pluginRuleCatalog);
         InitializeSafety(safetyPolicy, retentionService, componentCatalog);
+        InitializeAi(aiGateway, aiSafetyService, contextEngine, intentProcessor, recommendationEngine,
+            eventAnalysisEngine, aiProviderRepository, settingsRepository, intentHistoryRepository);
 
         _discoveryEngine.SnapshotUpdated += OnSnapshotUpdated;
         _eventEngine.EventDetected += OnEventDetected;
@@ -116,6 +129,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await RefreshLogsAsync().ConfigureAwait(false);
             await InitializeAutomationAsync().ConfigureAwait(false);
             await InitializeSafetyAsync().ConfigureAwait(false);
+            await InitializeAiAsync().ConfigureAwait(false);
 
             if (_discoveryEngine.CurrentSnapshot is not null)
                 OnSnapshotUpdated(this, _discoveryEngine.CurrentSnapshot);

@@ -13,6 +13,7 @@ using WinSpark.Infrastructure.EventBus;
 using WinSpark.Infrastructure.Hosting;
 using WinSpark.Infrastructure.Repositories;
 using WinSpark.Infrastructure.Services;
+using WinSpark.AI.DependencyInjection;
 
 namespace WinSpark.Infrastructure.DependencyInjection;
 
@@ -26,10 +27,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<DatabaseInitializer>();
         services.AddSingleton<DatabaseMigrationService>();
 
+        services.TryAddSingleton<IUwpPackageResolver, UwpPackageResolver>();
         services.TryAddSingleton<IApplicationNameFormatter, ApplicationNameFormatter>();
         services.TryAddSingleton<ApplicationIconService>();
         services.TryAddSingleton<IPluginRegistry, PluginRegistry>();
         services.TryAddSingleton<PluginAssemblyLoader>();
+        services.TryAddSingleton<PluginManifestLoader>();
         services.TryAddSingleton<IPluginManager, PluginManager>();
 
         services.TryAddSingleton<IApplicationRepository, ApplicationRepository>();
@@ -42,6 +45,16 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<INotificationRepository, NotificationRepository>();
         services.TryAddSingleton<IApplicationProfileRepository, ApplicationProfileRepository>();
         services.TryAddSingleton<ISchemaVersionRepository, SchemaVersionRepository>();
+
+        services.TryAddSingleton<IAIProviderRepository, AIProviderRepository>();
+        services.TryAddSingleton<IAIUsageRepository, AIUsageRepository>();
+        services.TryAddSingleton<IAIConversationRepository, AIConversationRepository>();
+        services.TryAddSingleton<IAIMemoryRepository, AIMemoryRepository>();
+        services.TryAddSingleton<IRecommendationRepository, RecommendationRepository>();
+        services.TryAddSingleton<IContextSnapshotRepository, ContextSnapshotRepository>();
+        services.TryAddSingleton<IIntentHistoryRepository, IntentHistoryRepository>();
+
+        services.AddWinSparkAI();
 
         services.TryAddSingleton<IAutomationThreadManager, StaAutomationThreadManager>();
         services.TryAddSingleton<IRuleIndex, TriggerIndexedRuleIndex>();

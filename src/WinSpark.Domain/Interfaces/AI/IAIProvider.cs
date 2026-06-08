@@ -1,11 +1,13 @@
+using WinSpark.Domain.Enums;
+using WinSpark.Domain.Models.AI;
+
 namespace WinSpark.Domain.Interfaces.AI;
 
-/// <summary>
-/// Phase-3 extension point. No implementation in Phase-2.
-/// </summary>
 public interface IAIProvider
 {
     string ProviderId { get; }
     string ProviderName { get; }
+    AIProviderKind Kind { get; }
     bool IsAvailable { get; }
+    Task<ProviderHealthStatus> GetHealthAsync(CancellationToken cancellationToken = default);
 }
