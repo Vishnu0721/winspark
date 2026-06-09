@@ -45,7 +45,8 @@ public sealed class UwpPackageResolver : IUwpPackageResolver
         ["Mail"] = "Mail",
         ["Calendar"] = "Calendar",
         ["Store"] = "Microsoft Store",
-        ["Microsoft Store"] = "Microsoft Store"
+        ["Microsoft Store"] = "Microsoft Store",
+        ["WhatsApp"] = "WhatsApp"
     };
 
     private readonly ILogger<UwpPackageResolver> _logger;
@@ -166,6 +167,7 @@ public sealed class UwpPackageResolver : IUwpPackageResolver
             var n when n.Contains("maps") => "Maps",
             var n when n.Contains("mail") => "Mail",
             var n when n.Contains("calendar") => "Calendar",
+            var n when n.Contains("whatsapp") => "WhatsApp",
             _ => FormatPackageFamilyName(familyName)
         };
     }

@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using WinSpark.App.Services;
+using WinSpark.Domain.Interfaces.Agents;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Automation;
 using WinSpark.Domain.Interfaces.Engines;
@@ -86,6 +87,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IAIProviderRepository aiProviderRepository,
         ISettingsRepository settingsRepository,
         IIntentHistoryRepository intentHistoryRepository,
+        IApplicationAgentManager agentManager,
+        IAgentHealthMonitoring agentHealthMonitoring,
+        IWorkflowDetectionEngine workflowEngine,
+        IRuleTemplateLibrary ruleTemplateLibrary,
+        IAgentRegistry agentRegistry,
+        ICommunicationAgentManager communicationManager,
+        IConversationAnalysisEngine conversationEngine,
+        IMeetingAnalysisEngine meetingEngine,
+        IActionItemEngine actionItemEngine,
+        IConversationSummaryRepository summaryRepository,
+        IMeetingInsightRepository meetingInsightRepository,
+        IActionItemRepository actionItemRepository,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -101,6 +114,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         InitializeSafety(safetyPolicy, retentionService, componentCatalog);
         InitializeAi(aiGateway, aiSafetyService, contextEngine, intentProcessor, recommendationEngine,
             eventAnalysisEngine, aiProviderRepository, settingsRepository, intentHistoryRepository);
+        InitializeAgents(agentManager, agentHealthMonitoring, workflowEngine, ruleTemplateLibrary, agentRegistry, aiSafetyService);
+        InitializeCommunications(communicationManager, conversationEngine, meetingEngine, actionItemEngine,
+            summaryRepository, meetingInsightRepository, actionItemRepository, aiSafetyService);
+        InitializeApplicationIntelligence(agentManager, communicationManager, workflowEngine, settingsRepository);
 
         _discoveryEngine.SnapshotUpdated += OnSnapshotUpdated;
         _eventEngine.EventDetected += OnEventDetected;
@@ -130,6 +147,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await InitializeAutomationAsync().ConfigureAwait(false);
             await InitializeSafetyAsync().ConfigureAwait(false);
             await InitializeAiAsync().ConfigureAwait(false);
+            await InitializeAgentsAsync().ConfigureAwait(false);
+            await InitializeCommunicationsAsync().ConfigureAwait(false);
+            await InitializeApplicationIntelligenceAsync().ConfigureAwait(false);
 
             if (_discoveryEngine.CurrentSnapshot is not null)
                 OnSnapshotUpdated(this, _discoveryEngine.CurrentSnapshot);
@@ -187,6 +207,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         SelectedWindow = SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
                          ?? SelectedApplicationWindows.FirstOrDefault();
         _ = LoadProfileForSelectedAppAsync();
+        _ = RefreshApplicationIntelligenceAsync();
     }
 
     partial void OnSelectedWindowChanged(WindowItemViewModel? value)

@@ -80,7 +80,9 @@ public sealed class WindowDiscoveryEngine : IWindowDiscoveryEngine, IDisposable
         await _discoveryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await DiscoverInternalAsync(cancellationToken).ConfigureAwait(false);
+            var snapshot = await DiscoverInternalAsync(cancellationToken).ConfigureAwait(false);
+            _currentSnapshot = snapshot;
+            return snapshot;
         }
         finally
         {

@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using WinSpark.AI.Agents;
+using WinSpark.AI.Agents.Application;
+using WinSpark.AI.Agents.Communication;
 using WinSpark.AI.Analysis;
 using WinSpark.AI.Context;
 using WinSpark.AI.Gateway;
@@ -12,6 +14,7 @@ using WinSpark.AI.Providers;
 using WinSpark.AI.Recommendations;
 using WinSpark.AI.Security;
 using WinSpark.Domain.Constants;
+using WinSpark.Domain.Interfaces.Agents;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Repositories;
 
@@ -54,7 +57,33 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAgent, IntentAgent>());
         services.TryAddSingleton<IAgentManager, AgentManager>();
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationAgent, ExplorerAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationAgent, NotepadAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationAgent, BrowserAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationAgent, ProductivityAgent>());
+        services.TryAddSingleton<IApplicationAgentManager, ApplicationAgentManager>();
+        services.TryAddSingleton<IAgentRegistry, AgentRegistry>();
+        services.TryAddSingleton<IAgentHealthMonitoring, AgentHealthMonitoring>();
+        services.TryAddSingleton<IWorkflowDetectionEngine, WorkflowDetectionEngine>();
+        services.TryAddSingleton<IRuleTemplateLibrary, RuleTemplateLibrary>();
+        services.TryAddSingleton<AgentMarketplaceFoundation>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAgent, ExplorerAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAgent, NotepadAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAgent, BrowserAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAgent, ProductivityAgent>());
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICommunicationAgent, OutlookAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICommunicationAgent, TeamsAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICommunicationAgent, WhatsAppAgent>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICommunicationAgent, SlackAgent>());
+        services.TryAddSingleton<ICommunicationAgentManager, CommunicationAgentManager>();
+        services.TryAddSingleton<IConversationAnalysisEngine, ConversationAnalysisEngine>();
+        services.TryAddSingleton<IMeetingAnalysisEngine, MeetingAnalysisEngine>();
+        services.TryAddSingleton<IActionItemEngine, ActionItemEngine>();
+
         services.AddHostedService<AIHostedService>();
+        services.AddHostedService<ApplicationAgentHostedService>();
+        services.AddHostedService<CommunicationAgentHostedService>();
 
         return services;
     }

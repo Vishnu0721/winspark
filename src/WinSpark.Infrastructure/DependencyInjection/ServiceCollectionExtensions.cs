@@ -54,6 +54,18 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IContextSnapshotRepository, ContextSnapshotRepository>();
         services.TryAddSingleton<IIntentHistoryRepository, IntentHistoryRepository>();
 
+        services.TryAddSingleton<IApplicationAgentRepository, ApplicationAgentRepository>();
+        services.TryAddSingleton<IAgentRecommendationRepository, AgentRecommendationRepository>();
+        services.TryAddSingleton<IDetectedWorkflowRepository, DetectedWorkflowRepository>();
+        services.TryAddSingleton<IWorkflowPatternRepository, WorkflowPatternRepository>();
+        services.TryAddSingleton<IAgentMetricRepository, AgentMetricRepository>();
+
+        services.TryAddSingleton<ICommunicationContextRepository, CommunicationContextRepository>();
+        services.TryAddSingleton<IConversationSummaryRepository, ConversationSummaryRepository>();
+        services.TryAddSingleton<IMeetingInsightRepository, MeetingInsightRepository>();
+        services.TryAddSingleton<IActionItemRepository, ActionItemRepository>();
+        services.TryAddSingleton<ICommunicationRecommendationRepository, CommunicationRecommendationRepository>();
+
         services.AddWinSparkAI();
 
         services.TryAddSingleton<IAutomationThreadManager, StaAutomationThreadManager>();

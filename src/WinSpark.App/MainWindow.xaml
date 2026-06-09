@@ -112,76 +112,138 @@
 
             <!-- Right Panel: Tabs -->
             <TabControl Grid.Column="1" Margin="0" Padding="0">
-                <!-- Overview Tab -->
+                <!-- Application Intelligence (Overview) -->
                 <TabItem Header="Overview">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
                         <StackPanel>
-                            <TextBlock Text="System Overview"
-                                       Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <TextBlock Text="Application Intelligence" Style="{StaticResource PanelHeaderStyle}" Margin="0"/>
+                                <Button Content="Refresh" Command="{Binding RefreshApplicationIntelligenceCommand}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
 
-                            <Border Style="{StaticResource CardBorderStyle}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Total Windows" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
-                                        <TextBlock Text="{Binding TotalWindowCount}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                                        <TextBlock Text="Applications" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
-                                        <TextBlock Text="{Binding Applications.Count}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Discovery Time" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
-                                        <TextBlock Text="{Binding DiscoveryDuration}" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <TextBlock Text="Selected Application"
-                                       Style="{StaticResource PanelHeaderStyle}"
-                                       Margin="0,16,0,12"/>
-
-                            <Border Style="{StaticResource CardBorderStyle}"
-                                    Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                            <Border Style="{StaticResource CardBorderStyle}" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
                                 <StackPanel>
-                                    <TextBlock Text="{Binding SelectedApplication.FriendlyName}"
-                                               FontSize="18" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding SelectedApplication.ProcessName}"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               Margin="0,4,0,12"/>
-                                    <TextBlock Text="Windows" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                                    <ItemsControl ItemsSource="{Binding SelectedApplicationWindows}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border BorderBrush="{StaticResource BorderBrush}"
-                                                        BorderThickness="0,0,0,1"
-                                                        Padding="0,6">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
-                                                        <TextBlock Grid.Column="1"
-                                                                   Text="{Binding ActiveDisplay}"
-                                                                   Foreground="{StaticResource PrimaryBrush}"
-                                                                   FontSize="11"
-                                                                   Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}"/>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                    <TextBlock Text="HEADER" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="Application" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"/>
+                                            <TextBlock Text="{Binding SelectedApplication.FriendlyName}" FontSize="16" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding SelectedApplication.ProcessName}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                            <TextBlock Text="Status" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"/>
+                                            <TextBlock Text="{Binding SelectedAppStatus}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding SelectedAppRunningTime, StringFormat=Running: {0}}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Windows / Agent" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"/>
+                                            <TextBlock Text="{Binding SelectedApplication.WindowCountDisplay}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding SelectedAppAgentName, StringFormat=Agent: {0}}" FontSize="11" Foreground="{StaticResource PrimaryBrush}"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
 
-                            <TextBlock Text="Select an application from the left panel."
-                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                       Margin="0,20,0,0"
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Text="CONTEXT" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding SelectedAppContext}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SelectedAppUrl, StringFormat=URL: {0}}" Margin="0,6,0,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Text="INSIGHTS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding SelectedAppInsights}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0"
+                                    Visibility="{Binding SelectedAppIsCommunication, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Text="WHATSAPP PRIVACY" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding WhatsappPrivacyNotice}" TextWrapping="Wrap" Foreground="#B45309" Margin="0,0,0,8"/>
+                                    <CheckBox Content="Enable Deep Context Access (reads UI control values — not message sending)" IsChecked="{Binding WhatsappDeepContextEnabled}" Margin="0,0,0,8"/>
+                                    <Button Content="Save Privacy Setting" Command="{Binding SaveWhatsAppPrivacySettingsCommand}" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="EVENTS (selected app)" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,8"
+                                       Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" MaxHeight="140" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <DataGrid ItemsSource="{Binding SelectedAppEvents}" AutoGenerateColumns="False" HeadersVisibility="Column">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="80"/>
+                                        <DataGridTextColumn Header="Event" Binding="{Binding EventTypeDisplay}" Width="100"/>
+                                        <DataGridTextColumn Header="Title" Binding="{Binding WindowTitle}" Width="*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="RECOMMENDATIONS" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,8"
+                                       Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" MaxHeight="120" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <DataGrid ItemsSource="{Binding SelectedAppRecommendations}" AutoGenerateColumns="False">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                        <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="AUTOMATIONS — Suggested Drafts (Approval Required)" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,8"
+                                       Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" MaxHeight="120" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <DataGrid ItemsSource="{Binding SelectedAppSuggestedAutomations}" AutoGenerateColumns="False">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                                        <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="200"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="AUTOMATIONS — Approved Rules" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,8"
+                                       Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" MaxHeight="100" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <DataGrid ItemsSource="{Binding SelectedAppApprovedRules}" AutoGenerateColumns="False">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Rule" Binding="{Binding Name}" Width="*"/>
+                                        <DataGridTextColumn Header="Status" Binding="{Binding StatusDisplay}" Width="80"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="EXECUTION HISTORY" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,8"
+                                       Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" MaxHeight="120" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <DataGrid ItemsSource="{Binding SelectedAppExecutionHistory}" AutoGenerateColumns="False">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="80"/>
+                                        <DataGridTextColumn Header="Rule" Binding="{Binding RuleName}" Width="120"/>
+                                        <DataGridTextColumn Header="Result" Binding="{Binding ResultDisplay}" Width="80"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="WORKFLOWS" Style="{StaticResource PanelHeaderStyle}" Margin="0,16,0,8"
+                                       Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" MaxHeight="100" Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}">
+                                <DataGrid ItemsSource="{Binding SelectedAppWorkflows}" AutoGenerateColumns="False">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Workflow" Binding="{Binding Name}" Width="*"/>
+                                        <DataGridTextColumn Header="Steps" Binding="{Binding Steps}" Width="200"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="Select an application from the left panel to view intelligence."
+                                       Foreground="{StaticResource TextSecondaryBrush}" Margin="0,20,0,0"
                                        Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
                         </StackPanel>
                     </ScrollViewer>
@@ -753,6 +815,288 @@
                                             <DataGridTextColumn Header="Importance" Binding="{Binding ImportanceScore, StringFormat={}{0:F2}}" Width="80"/>
                                             <DataGridTextColumn Header="Priority" Binding="{Binding PriorityScore, StringFormat={}{0:F2}}" Width="80"/>
                                             <DataGridTextColumn Header="Summary" Binding="{Binding ContextSummary}" Width="*"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Application Agents -->
+                <TabItem Header="Agents">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="Application Intelligence Agents" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                <Button Content="Refresh All" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshAllAgentsDataCommand}" Margin="0,0,12,0"/>
+                                <Button Content="Check Health" Command="{Binding RefreshAgentHealthCommand}" Margin="0,0,12,0"/>
+                                <Button Content="Extract Active Context" Command="{Binding ExtractActiveAgentContextCommand}" Margin="0,0,12,0"/>
+                                <TextBlock Text="{Binding AgentsStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+
+                            <TextBlock Text="Installed Agents" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <DataGrid ItemsSource="{Binding InstalledAgents}" SelectedItem="{Binding SelectedAgent}" AutoGenerateColumns="False" MaxHeight="160">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Agent" Binding="{Binding DisplayName}" Width="*"/>
+                                        <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="60"/>
+                                        <DataGridTextColumn Header="Processes" Binding="{Binding SupportedProcesses}" Width="150"/>
+                                        <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding IsEnabled}" Width="60"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="Agent Health" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <DataGrid ItemsSource="{Binding AgentHealthItems}" AutoGenerateColumns="False" MaxHeight="120">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Agent" Binding="{Binding AgentId}" Width="*"/>
+                                        <DataGridCheckBoxColumn Header="Healthy" Binding="{Binding IsHealthy}" Width="60"/>
+                                        <DataGridTextColumn Header="Latency (ms)" Binding="{Binding LatencyMs, StringFormat={}{0:F0}}" Width="80"/>
+                                        <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="Active Agent Context" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding ActiveAgentContext}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding ProductivityScore, StringFormat=Productivity Score: {0}}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Recommendations" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Refresh Recommendations" Command="{Binding RefreshAgentRecommendationsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding AgentRecommendations}" AutoGenerateColumns="False" MaxHeight="140">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Agent" Binding="{Binding AgentId}" Width="120"/>
+                                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                            <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Detected Workflows" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Detect Workflows" Command="{Binding RefreshDetectedWorkflowsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding DetectedWorkflows}" AutoGenerateColumns="False" MaxHeight="140">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Workflow" Binding="{Binding Name}" Width="*"/>
+                                            <DataGridTextColumn Header="Steps" Binding="{Binding Steps}" Width="200"/>
+                                            <DataGridTextColumn Header="Count" Binding="{Binding OccurrenceCount}" Width="50"/>
+                                            <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Rule Templates" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Refresh Templates" Command="{Binding RefreshRuleTemplatesCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding RuleTemplates}" AutoGenerateColumns="False" MaxHeight="120">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="100"/>
+                                            <DataGridTemplateColumn Header="View" Width="60">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="View" Command="{Binding DataContext.ViewRuleTemplateCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBox Text="{Binding SelectedTemplatePreview}" IsReadOnly="True" Height="100" TextWrapping="Wrap" FontFamily="Consolas" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Suggested Automations (Draft — Approval Required)" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel>
+                                    <Button Content="Refresh Draft Automations" Command="{Binding RefreshSuggestedAutomationsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding SuggestedAutomations}" AutoGenerateColumns="False" MaxHeight="160">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                                            <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="200"/>
+                                            <DataGridTemplateColumn Header="Approve" Width="80">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="Approve" Command="{Binding DataContext.ApproveAgentAutomationCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Communication Intelligence -->
+                <TabItem Header="Communications">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="Communication Intelligence Agents" Style="{StaticResource PanelHeaderStyle}"/>
+                            <TextBlock Text="All responses and automations are draft-only. No messages are sent automatically." Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,12"/>
+
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16" Background="#FFFBEB">
+                                <StackPanel>
+                                    <TextBlock Text="WhatsApp Privacy Control" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding WhatsappPrivacyNotice}" TextWrapping="Wrap" Foreground="#92400E" Margin="0,0,0,8"/>
+                                    <CheckBox Content="Enable Deep Context Access" IsChecked="{Binding WhatsappDeepContextEnabled}" Margin="0,0,0,8"/>
+                                    <Button Content="Save Privacy Setting" Command="{Binding SaveWhatsAppPrivacySettingsCommand}" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                <Button Content="Refresh All" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshAllCommunicationsDataCommand}" Margin="0,0,12,0"/>
+                                <Button Content="Extract Active Context" Command="{Binding ExtractActiveCommunicationContextCommand}" Margin="0,0,12,0"/>
+                                <TextBlock Text="{Binding CommunicationsStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+
+                            <TextBlock Text="Active Context" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <TextBlock Text="{Binding ActiveCommunicationContext}" TextWrapping="Wrap"/>
+                            </Border>
+
+                            <TextBlock Text="Communication Agents" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <DataGrid ItemsSource="{Binding CommunicationAgents}" AutoGenerateColumns="False" MaxHeight="140">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Agent" Binding="{Binding DisplayName}" Width="*"/>
+                                        <DataGridTextColumn Header="Platform" Binding="{Binding Platform}" Width="80"/>
+                                        <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="60"/>
+                                        <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding IsEnabled}" Width="60"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Border>
+
+                            <TextBlock Text="Emails &amp; Messages" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Refresh Messages" Command="{Binding RefreshCommunicationMessagesCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding CommunicationMessages}" AutoGenerateColumns="False" MaxHeight="140">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Sender" Binding="{Binding Sender}" Width="120"/>
+                                            <DataGridTextColumn Header="Subject" Binding="{Binding Subject}" Width="*"/>
+                                            <DataGridTextColumn Header="Channel" Binding="{Binding Channel}" Width="80"/>
+                                            <DataGridCheckBoxColumn Header="Unread" Binding="{Binding IsUnread}" Width="60"/>
+                                            <DataGridCheckBoxColumn Header="Mention" Binding="{Binding IsMention}" Width="60"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Meetings" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Analyze Meetings" Command="{Binding RefreshMeetingInsightsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding MeetingInsights}" AutoGenerateColumns="False" MaxHeight="140">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                            <DataGridTextColumn Header="Type" Binding="{Binding InsightType}" Width="100"/>
+                                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="80"/>
+                                            <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Action Items" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Extract Action Items" Command="{Binding RefreshActionItemsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding ActionItems}" AutoGenerateColumns="False" MaxHeight="140">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                            <DataGridTextColumn Header="Type" Binding="{Binding ActionType}" Width="80"/>
+                                            <DataGridTextColumn Header="Source" Binding="{Binding SourceConversation}" Width="150"/>
+                                            <DataGridTextColumn Header="Deadline" Binding="{Binding Deadline}" Width="120"/>
+                                            <DataGridCheckBoxColumn Header="Approval" Binding="{Binding RequiresApproval}" Width="70"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Conversation Summaries" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Generate Summaries" Command="{Binding RefreshConversationSummariesCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding ConversationSummaries}" AutoGenerateColumns="False" MaxHeight="140">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Conversation" Binding="{Binding ConversationTitle}" Width="*"/>
+                                            <DataGridTextColumn Header="Platform" Binding="{Binding Platform}" Width="80"/>
+                                            <DataGridTextColumn Header="Priority" Binding="{Binding PriorityScore, StringFormat={}{0:P0}}" Width="70"/>
+                                            <DataGridTextColumn Header="Summary" Binding="{Binding Summary}" Width="250"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Draft Responses (Approval Required — Not Sent Automatically)" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Refresh Draft Responses" Command="{Binding RefreshDraftResponsesCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding DraftResponses}" AutoGenerateColumns="False" MaxHeight="120">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Conversation" Binding="{Binding ConversationTitle}" Width="*"/>
+                                            <DataGridTextColumn Header="Tone" Binding="{Binding Tone}" Width="80"/>
+                                            <DataGridTemplateColumn Header="View" Width="60">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="View" Command="{Binding DataContext.ViewDraftResponseCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="Approve" Width="80">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="Approve" Command="{Binding DataContext.ApproveDraftResponseCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBox Text="{Binding SelectedDraftResponsePreview}" IsReadOnly="True" Height="80" TextWrapping="Wrap" FontFamily="Consolas" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Recommendations" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Refresh Recommendations" Command="{Binding RefreshCommunicationRecommendationsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding CommunicationRecommendations}" AutoGenerateColumns="False" MaxHeight="120">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Agent" Binding="{Binding AgentId}" Width="120"/>
+                                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                            <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Suggested Automations (Draft — Approval Required)" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel>
+                                    <Button Content="Refresh Draft Automations" Command="{Binding RefreshCommunicationAutomationsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding CommunicationAutomations}" AutoGenerateColumns="False" MaxHeight="160">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                                            <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="200"/>
+                                            <DataGridTemplateColumn Header="Approve" Width="80">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="Approve" Command="{Binding DataContext.ApproveCommunicationAutomationCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                         </DataGrid.Columns>
                                     </DataGrid>
                                 </StackPanel>

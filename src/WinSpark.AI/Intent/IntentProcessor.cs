@@ -155,21 +155,41 @@ public sealed class IntentProcessor : IIntentProcessor
 
     private static DraftAutomationRule? ParseHeuristic(string input)
     {
-        var whenMatch = Regex.Match(input, @"when\s+i\s+open\s+(\w+)", RegexOptions.IgnoreCase);
+        var whenMatch = Regex.Match(input, @"when\s+(?:i\s+)?open\s+(\w+)", RegexOptions.IgnoreCase);
+        var whenOpensMatch = Regex.Match(input, @"when\s+(\w+)\s+opens", RegexOptions.IgnoreCase);
         var thenMatch = Regex.Match(input, @"(?:then\s+)?open\s+(\w[\w\s]*)", RegexOptions.IgnoreCase);
         var folderMatch = Regex.Match(input, @"(?:load|open)\s+(?:my\s+)?(.+?\s+folder)", RegexOptions.IgnoreCase);
+        var notifyMatch = Regex.Match(input, @"(?:show\s+(?:a\s+)?)?notif(?:ication)?", RegexOptions.IgnoreCase);
 
-        if (!whenMatch.Success)
+        var triggerApp = whenMatch.Success
+            ? whenMatch.Groups[1].Value.Trim()
+            : whenOpensMatch.Success
+                ? whenOpensMatch.Groups[1].Value.Trim()
+                : null;
+
+        if (triggerApp is null)
             return null;
 
-        var triggerApp = whenMatch.Groups[1].Value.Trim();
         var actions = new List<AutomationActionDefinition>();
+
+        if (notifyMatch.Success)
+        {
+            actions.Add(new AutomationActionDefinition
+            {
+                TypeId = AutomationTypeIds.ActionShowNotification,
+                Parameters = new Dictionary<string, string>
+                {
+                    ["message"] = $"Automation triggered: {input}",
+                    ["processName"] = triggerApp
+                }
+            });
+        }
 
         if (thenMatch.Success)
         {
             actions.Add(new AutomationActionDefinition
             {
-                TypeId = "action.bring_to_front",
+                TypeId = AutomationTypeIds.ActionBringToFront,
                 Parameters = new Dictionary<string, string> { ["processName"] = thenMatch.Groups[1].Value.Trim() }
             });
         }
@@ -178,7 +198,7 @@ public sealed class IntentProcessor : IIntentProcessor
         {
             actions.Add(new AutomationActionDefinition
             {
-                TypeId = "action.show_notification",
+                TypeId = AutomationTypeIds.ActionShowNotification,
                 Parameters = new Dictionary<string, string>
                 {
                     ["message"] = $"Open folder: {folderMatch.Groups[1].Value.Trim()}"
@@ -190,7 +210,7 @@ public sealed class IntentProcessor : IIntentProcessor
         {
             actions.Add(new AutomationActionDefinition
             {
-                TypeId = "action.log_event",
+                TypeId = AutomationTypeIds.ActionLogEvent,
                 Parameters = new Dictionary<string, string> { ["message"] = input }
             });
         }
@@ -201,7 +221,7 @@ public sealed class IntentProcessor : IIntentProcessor
             Description = input,
             Trigger = new AutomationTriggerDefinition
             {
-                TypeId = "trigger.window.opened",
+                TypeId = AutomationTypeIds.TriggerWindowOpened,
                 Parameters = new Dictionary<string, string> { ["processName"] = triggerApp }
             },
             Actions = actions

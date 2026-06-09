@@ -144,6 +144,7 @@ public partial class MainViewModel
     private async Task ProcessNaturalLanguageIntentAsync()
     {
         var result = await _intentProcessor.ProcessIntentAsync(NaturalLanguageInput).ConfigureAwait(false);
+        _pendingIntentDraftRule = result.DraftRule;
         await _dispatcher.InvokeAsync(() =>
         {
             IntentResult = result.Success
@@ -158,12 +159,31 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task ApproveDraftRuleAsync()
     {
-        await _aiSafetyService.LogAuditAsync("intent.approved", $"User approved draft rule from: {NaturalLanguageInput}").ConfigureAwait(false);
+        var draft = _pendingIntentDraftRule;
+        if (draft is null && !string.IsNullOrWhiteSpace(DraftRulePreview))
+        {
+            draft = System.Text.Json.JsonSerializer.Deserialize<DraftAutomationRule>(DraftRulePreview, new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+        }
+
+        if (draft is null)
+        {
+            await _dispatcher.InvokeAsync(() => IntentResult = "No draft rule available to approve. Process an intent first.");
+            return;
+        }
+
+        var result = await ApproveAndExecuteDraftAsync(draft, "intent.approved", "Intent", _aiSafetyService).ConfigureAwait(false);
+
         var history = await _intentHistoryRepository.GetRecentAsync(1).ConfigureAwait(false);
         if (history.Count > 0)
             await _intentHistoryRepository.MarkApprovedAsync(history[0].Id).ConfigureAwait(false);
 
-        await _dispatcher.InvokeAsync(() => IntentResult = "Draft rule approved. No automation was executed automatically.");
+        _pendingIntentDraftRule = null;
+        await _dispatcher.InvokeAsync(() => IntentResult = result.Success
+            ? $"Draft rule approved. Rule {result.RuleId} created, enabled, executed, and verified."
+            : $"Draft approved but execution failed: {result.ExecutionMessage}");
     }
 
     [RelayCommand]

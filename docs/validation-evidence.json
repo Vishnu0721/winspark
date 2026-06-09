@@ -1,0 +1,432 @@
+{
+  "validatedAtUtc": "2026-06-08T12:03:56.4876142Z",
+  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260608-120355.db",
+  "schemaVersion": 5,
+  "validatorProcess": {
+    "Id": 21688,
+    "MemoryMb": 91
+  },
+  "notepad_e2e": {
+    "1_window_detected": {
+      "pass": false,
+      "count": 0,
+      "titles": []
+    },
+    "2_process_detected": {
+      "pass": true,
+      "processes": [
+        {
+          "Id": 39864,
+          "Name": "Notepad"
+        },
+        {
+          "Id": 39864,
+          "Name": "Notepad"
+        }
+      ],
+      "launchedByHarness": true
+    },
+    "3_context_extracted": {
+      "pass": true,
+      "Summary": "Notepad: 1 open document(s). Active: *share point",
+      "WindowTitle": "*share point - Notepad",
+      "Properties": {
+        "openDocumentCount": "1",
+        "activeDocument": "*share point",
+        "recentDocuments": "*share point; Notepad"
+      }
+    },
+    "4_controls_discovered": {
+      "pass": false,
+      "reason": "no notepad window"
+    },
+    "5_events_generated": {
+      "pass": true,
+      "count": 4,
+      "types": [
+        4,
+        0
+      ]
+    },
+    "6_ai_context_generated": {
+      "pass": true,
+      "Summary": "Active: Cursor \u2014 Cursor Agents. 9 windows, 20 recent events.",
+      "windowCount": 9
+    },
+    "7_recommendation_generated": {
+      "pass": true,
+      "count": 1,
+      "titles": [
+        "Auto-save reminder for long editing sessions"
+      ]
+    },
+    "8_automation_draft_generated": {
+      "pass": true,
+      "count": 1,
+      "names": [
+        "Notify when Notepad opens"
+      ]
+    },
+    "10_automation_executes": {
+      "pass": true,
+      "Success": true,
+      "Message": "Notification shown: winSpark",
+      "durationMs": 6
+    }
+  },
+  "explorer_e2e": {
+    "window_detected": {
+      "pass": false,
+      "count": 0
+    },
+    "current_folder_detection": {
+      "pass": true,
+      "folder": "bv793",
+      "Summary": "Explorer: bv793. 1 recent, 1 frequent folders tracked."
+    },
+    "workflow_detection": {
+      "pass": true,
+      "workflowCount": 0,
+      "note": "records steps; detection requires repeated sequences"
+    },
+    "recommendations": {
+      "pass": true,
+      "count": 1
+    },
+    "rule_templates": {
+      "pass": true,
+      "count": 1
+    },
+    "automation_drafts": {
+      "pass": true,
+      "count": 1
+    },
+    "automation_execution": {
+      "pass": true,
+      "Message": "Explorer validation log"
+    }
+  },
+  "browser_validation": {
+    "browsers_available": {
+      "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "edge": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+    },
+    "browser_detection": {
+      "pass": true,
+      "Summary": "Chrome: Auth ()",
+      "Properties": {
+        "browser": "Chrome",
+        "domain": "",
+        "page": "Auth",
+        "openBrowserWindows": "2"
+      }
+    },
+    "domain_detection": {
+      "pass": true,
+      "domain": "",
+      "heuristic": true
+    },
+    "recommendations": {
+      "items": [
+        "Active browsing: Auth"
+      ]
+    },
+    "draft_automations": {
+      "count": 1
+    }
+  },
+  "whatsapp_validation": {
+    "detection_paths": {
+      "process_enumeration": {
+        "pass": true,
+        "processes": [
+          {
+            "Id": 22700,
+            "Name": "WhatsApp.Root",
+            "PackageName": "5319275A.WhatsAppDesktop_2.2620.102.0_x64__cv1g1gvanyjgm"
+          }
+        ]
+      },
+      "registry": {
+        "pass": false,
+        "source": ""
+      },
+      "installed_package_api": {
+        "pass": true,
+        "source": "package:5319275A.WhatsAppDesktop_2.2620.102.0_x64__cv1g1gvanyjgm"
+      },
+      "standalone_path": {
+        "path": "C:\\Users\\bv793\\AppData\\Local\\WhatsApp\\WhatsApp.exe",
+        "exists": false
+      },
+      "window_discovery": {
+        "pass": true,
+        "windowCount": 1,
+        "titles": [
+          {
+            "Title": "WhatsApp",
+            "ProcessName": "WhatsApp.Root.exe",
+            "ProcessId": 22700
+          }
+        ]
+      },
+      "ui_automation": {
+        "pass": true,
+        "controlCount": 20,
+        "controlTypes": [
+          "Window",
+          "WhatsApp",
+          "Pane",
+          "Non Client Input Sink Window",
+          "Other",
+          "System Menu Bar",
+          "MenuItem",
+          "System",
+          "Button",
+          "Restore",
+          "Maximize",
+          "Close"
+        ],
+        "hasConversationList": false,
+        "hasChatWindow": true,
+        "hasMessageInput": false,
+        "hasSendButton": true
+      }
+    },
+    "installed": true,
+    "install_source": "package:5319275A.WhatsAppDesktop_2.2620.102.0_x64__cv1g1gvanyjgm",
+    "running": true,
+    "process_count": 1,
+    "executable_path": null,
+    "main_window": "WhatsApp",
+    "ui_elements": {
+      "HasConversationList": false,
+      "HasChatWindow": true,
+      "HasMessageInput": false,
+      "HasSendButton": true
+    },
+    "application_detection": {
+      "pass": true,
+      "Summary": "WhatsApp: chatting with \u0027WhatsApp\u0027."
+    },
+    "conversation_detection": {
+      "pass": true,
+      "ConversationTitle": "WhatsApp",
+      "heuristic": true
+    },
+    "unread_detection": {
+      "UnreadCount": 0,
+      "heuristic": true
+    },
+    "conversation_summary": {
+      "Summary": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
+      "real": true,
+      "heuristic": true
+    },
+    "suggested_reply": {
+      "count": 1,
+      "requiresApproval": true
+    },
+    "what_is_real": "Process enumeration, window discovery, registry, package API, UI automation tree",
+    "what_is_not_implemented": "Reading actual chat message bodies, sending messages"
+  },
+  "outlook_validation": {
+    "outlook_running": false,
+    "status": "NOT_RUNNING \u2014 code-path validation only",
+    "idle_context": "Outlook is not currently open.",
+    "what_is_not_implemented": "MAPI, Graph API, reading email body, sending email"
+  },
+  "ui_automation": {
+    "window_discovery": {
+      "pass": true,
+      "windowCount": 10,
+      "durationMs": 72.1812
+    },
+    "ui_tree_discovery": {
+      "pass": true,
+      "controlCount": 45,
+      "durationMs": 178.1514
+    },
+    "control_types_found": [
+      "Window",
+      "Pane",
+      "Pane",
+      "Pane",
+      "Pane",
+      "Pane",
+      "Button",
+      "Button",
+      "Button",
+      "Pane",
+      "Pane",
+      "Other",
+      "Button",
+      "Button",
+      "Button",
+      "Other",
+      "Button",
+      "TextBox",
+      "Pane",
+      "Pane"
+    ],
+    "button_detection": {
+      "pass": true
+    },
+    "text_input_detection": {
+      "pass": true
+    },
+    "read_control_values": {
+      "pass": true,
+      "sampleValue": "Auth | Cursor - The best way to code with AI - Google Chrome"
+    },
+    "interaction_read": {
+      "pass": true,
+      "readValue": "Auth | Cursor - The best way to code with AI - Google Chrome",
+      "name": "Auth | Cursor - The best way to code with AI - Google Chrome"
+    },
+    "write_control_values": {
+      "implemented": true,
+      "tested": false,
+      "note": "InjectTextAction exists but not invoked against live control in this sprint to avoid side effects",
+      "safetyLevel": "Moderate"
+    }
+  },
+  "ai_validation": {
+    "desktop_context_engine": {
+      "pass": true,
+      "Summary": "Active:  \u2014 No window. 10 windows, 20 recent events.",
+      "isMock": false
+    },
+    "recommendation_engine": {
+      "pass": true,
+      "count": 0,
+      "isMock": false,
+      "note": "profile-heuristic generated if DB empty"
+    },
+    "intent_processor": {
+      "pass": true,
+      "InterpretedIntent": "when notepad opens show a notification",
+      "hasDraftRule": true,
+      "triggerProcess": "notepad",
+      "isMock": false
+    },
+    "ai_gateway": {
+      "enabled": false,
+      "activeProvider": null,
+      "ollamaHealthy": false,
+      "ollamaMessage": "No connection could be made because the target machine actively refused it. (localhost:11434)",
+      "providersChecked": 5
+    },
+    "memory_service": {
+      "pass": true,
+      "isMock": false
+    },
+    "application_profiles": {
+      "count": 4,
+      "isMock": false
+    },
+    "workflow_detection": {
+      "pass": true,
+      "recentCount": 0
+    }
+  },
+  "database_validation_temp_db": {
+    "Applications": 12,
+    "Events": 277,
+    "ApplicationSnapshots": 155,
+    "AutomationRules": 7,
+    "Recommendations": 0,
+    "AIMemory": 4,
+    "DetectedWorkflows": 0,
+    "WorkflowPatterns": 0,
+    "CommunicationContexts": 8,
+    "ConversationSummaries": 3,
+    "MeetingInsights": 0,
+    "ActionItems": 0,
+    "CommunicationRecommendations": 2,
+    "AgentRecommendations": 0,
+    "ContextSnapshots": 0,
+    "IntentHistory": 6
+  },
+  "performance": {
+    "memory_mb": 143,
+    "cpu_total_ms": 4843.75,
+    "window_discovery_ms": 60,
+    "context_generation_ms": 0,
+    "recommendation_generation_ms": 0,
+    "automation_execution_ms": 1,
+    "recent_event_count": 100
+  },
+  "approval_flow": {
+    "rule_created": {
+      "pass": true,
+      "ruleId": 8
+    },
+    "rule_persisted": {
+      "pass": true,
+      "Name": "Harness approval test 120413"
+    },
+    "audit_written": {
+      "pass": true
+    },
+    "action_executed": {
+      "pass": true,
+      "Success": true,
+      "actionCount": 1
+    },
+    "verification_logged": {
+      "pass": true,
+      "verified": true
+    },
+    "audit_trail_records": 1,
+    "wired_to_rule_engine": true,
+    "e2e_approval_triggers_execution": true,
+    "ui_approval_methods": "MainViewModel.ApproveAgentAutomationAsync / ApproveCommunicationAutomationAsync / ApproveDraftRuleAsync now call ApproveAndExecuteDraftAsync"
+  },
+  "e2e_scenarios": {
+    "scenario1_notepad": {
+      "detected": true,
+      "context": "Notepad: 1 open document(s). Active: *share point",
+      "draftCount": 1,
+      "intentDraft": true
+    },
+    "scenario2_explorer": {
+      "folderDetected": true,
+      "folder": "bv793",
+      "draftCount": 1
+    },
+    "scenario3_whatsapp": {
+      "installed": true,
+      "running": true,
+      "context": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
+      "approvalFlowCodePath": true
+    },
+    "scenario4_outlook": {
+      "running": false,
+      "context": "Outlook is not currently open.",
+      "recommendationCount": 0
+    },
+    "communication_db_populated": {
+      "pass": true,
+      "CommunicationContexts": 12
+    },
+    "notepad_approval_execution": {
+      "pass": true,
+      "ruleId": 9
+    }
+  },
+  "production_database": {
+    "path": "C:\\Users\\bv793\\AppData\\Local\\winSpark\\winspark.db",
+    "exists": true,
+    "record_counts": {
+      "Events": 277,
+      "Applications": 12,
+      "Recommendations": 0,
+      "AIMemory": 4,
+      "CommunicationContexts": 12,
+      "AgentRecommendations": 0
+    },
+    "file_size_kb": 548
+  },
+  "verdict": "completed"
+}

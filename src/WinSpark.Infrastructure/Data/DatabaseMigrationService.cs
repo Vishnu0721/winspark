@@ -46,10 +46,16 @@ public sealed class DatabaseMigrationService
         if (current < 3)
             await ApplyMigration3Async(connection, cancellationToken).ConfigureAwait(false);
 
+        if (current < 4)
+            await ApplyMigration4Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 5)
+            await ApplyMigration5Async(connection, cancellationToken).ConfigureAwait(false);
+
         var final = await _schemaVersion.GetCurrentVersionAsync(cancellationToken).ConfigureAwait(false);
         if (final < WinSparkConstants.SchemaVersion)
         {
-            await _schemaVersion.SetVersionAsync(WinSparkConstants.SchemaVersion, "Phase-3 AI intelligence schema", cancellationToken).ConfigureAwait(false);
+            await _schemaVersion.SetVersionAsync(WinSparkConstants.SchemaVersion, "Phase-5 communication agents schema", cancellationToken).ConfigureAwait(false);
         }
 
         _logger.LogInformation("Database schema at version {Version}", WinSparkConstants.SchemaVersion);
@@ -168,6 +174,150 @@ public sealed class DatabaseMigrationService
             """, cancellationToken).ConfigureAwait(false);
 
         await _schemaVersion.SetVersionAsync(3, "Phase-3 AI intelligence tables", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration4Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 4: Phase-4 application agent tables");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS ApplicationAgents (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                AgentId TEXT NOT NULL UNIQUE,
+                DisplayName TEXT NOT NULL,
+                Version TEXT NOT NULL DEFAULT '1.0.0',
+                PackageId TEXT NOT NULL DEFAULT '',
+                SupportedProcessesJson TEXT NOT NULL DEFAULT '[]',
+                CapabilitiesJson TEXT NOT NULL DEFAULT '{}',
+                IsEnabled INTEGER NOT NULL DEFAULT 1,
+                IsBuiltIn INTEGER NOT NULL DEFAULT 0,
+                InstalledAtUtc TEXT NOT NULL,
+                UpdatedAtUtc TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS AgentRecommendations (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                RecommendationId TEXT NOT NULL UNIQUE,
+                AgentId TEXT NOT NULL,
+                Category TEXT NOT NULL,
+                Title TEXT NOT NULL,
+                Description TEXT NOT NULL,
+                Confidence REAL NOT NULL DEFAULT 0,
+                IsDismissed INTEGER NOT NULL DEFAULT 0,
+                GeneratedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_AgentRecommendations_AgentId ON AgentRecommendations(AgentId);
+            CREATE TABLE IF NOT EXISTS DetectedWorkflows (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                WorkflowId TEXT NOT NULL UNIQUE,
+                Name TEXT NOT NULL,
+                StepsJson TEXT NOT NULL DEFAULT '[]',
+                OccurrenceCount INTEGER NOT NULL DEFAULT 1,
+                Confidence REAL NOT NULL DEFAULT 0,
+                SuggestedAutomationJson TEXT,
+                LastDetectedAtUtc TEXT NOT NULL,
+                FirstDetectedAtUtc TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS WorkflowPatterns (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                PatternKey TEXT NOT NULL,
+                ProcessName TEXT NOT NULL,
+                WindowTitle TEXT,
+                SequenceIndex INTEGER NOT NULL DEFAULT 0,
+                OccurredAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_WorkflowPatterns_OccurredAtUtc ON WorkflowPatterns(OccurredAtUtc DESC);
+            CREATE TABLE IF NOT EXISTS AgentMetrics (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                AgentId TEXT NOT NULL,
+                MetricName TEXT NOT NULL,
+                MetricValue REAL NOT NULL DEFAULT 0,
+                RecordedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_AgentMetrics_AgentId ON AgentMetrics(AgentId, RecordedAtUtc DESC);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(4, "Phase-4 application agent tables", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration5Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 5: Phase-5 communication agent tables");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS CommunicationContexts (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ContextId TEXT NOT NULL UNIQUE,
+                AgentId TEXT NOT NULL,
+                Platform TEXT NOT NULL,
+                ProcessName TEXT NOT NULL DEFAULT '',
+                WindowTitle TEXT NOT NULL DEFAULT '',
+                ConversationTitle TEXT NOT NULL DEFAULT '',
+                ConversationType TEXT NOT NULL DEFAULT '',
+                Summary TEXT NOT NULL DEFAULT '',
+                PropertiesJson TEXT NOT NULL DEFAULT '{}',
+                UnreadCount INTEGER NOT NULL DEFAULT 0,
+                IsActive INTEGER NOT NULL DEFAULT 0,
+                CapturedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_CommunicationContexts_CapturedAtUtc ON CommunicationContexts(CapturedAtUtc DESC);
+            CREATE INDEX IF NOT EXISTS IX_CommunicationContexts_AgentId ON CommunicationContexts(AgentId);
+            CREATE TABLE IF NOT EXISTS ConversationSummaries (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                SummaryId TEXT NOT NULL UNIQUE,
+                AgentId TEXT NOT NULL,
+                ConversationTitle TEXT NOT NULL DEFAULT '',
+                Platform TEXT NOT NULL DEFAULT '',
+                Summary TEXT NOT NULL DEFAULT '',
+                PriorityScore REAL NOT NULL DEFAULT 0,
+                ActionItemsJson TEXT NOT NULL DEFAULT '[]',
+                FollowUpsJson TEXT NOT NULL DEFAULT '[]',
+                RisksJson TEXT NOT NULL DEFAULT '[]',
+                GeneratedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ConversationSummaries_GeneratedAtUtc ON ConversationSummaries(GeneratedAtUtc DESC);
+            CREATE TABLE IF NOT EXISTS MeetingInsights (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                InsightId TEXT NOT NULL UNIQUE,
+                AgentId TEXT NOT NULL,
+                Title TEXT NOT NULL,
+                Platform TEXT NOT NULL DEFAULT '',
+                ScheduledAtUtc TEXT,
+                Status TEXT NOT NULL DEFAULT '',
+                InsightType TEXT NOT NULL DEFAULT '',
+                Description TEXT NOT NULL DEFAULT '',
+                Confidence REAL NOT NULL DEFAULT 0,
+                GeneratedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_MeetingInsights_GeneratedAtUtc ON MeetingInsights(GeneratedAtUtc DESC);
+            CREATE TABLE IF NOT EXISTS ActionItems (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ActionItemId TEXT NOT NULL UNIQUE,
+                AgentId TEXT NOT NULL,
+                SourceConversation TEXT NOT NULL DEFAULT '',
+                Title TEXT NOT NULL,
+                Description TEXT NOT NULL DEFAULT '',
+                ActionType TEXT NOT NULL DEFAULT '',
+                DeadlineUtc TEXT,
+                RequiresApproval INTEGER NOT NULL DEFAULT 1,
+                IsCompleted INTEGER NOT NULL DEFAULT 0,
+                ExtractedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ActionItems_ExtractedAtUtc ON ActionItems(ExtractedAtUtc DESC);
+            CREATE TABLE IF NOT EXISTS CommunicationRecommendations (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                RecommendationId TEXT NOT NULL UNIQUE,
+                AgentId TEXT NOT NULL,
+                Category TEXT NOT NULL,
+                Title TEXT NOT NULL,
+                Description TEXT NOT NULL DEFAULT '',
+                Confidence REAL NOT NULL DEFAULT 0,
+                IsDismissed INTEGER NOT NULL DEFAULT 0,
+                GeneratedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_CommunicationRecommendations_AgentId ON CommunicationRecommendations(AgentId);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(5, "Phase-5 communication agent tables", cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task ExecuteAsync(SqliteConnection connection, string sql, CancellationToken cancellationToken)
