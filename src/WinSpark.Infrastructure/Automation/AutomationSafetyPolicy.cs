@@ -20,6 +20,7 @@ public sealed class AutomationSafetyPolicy : IAutomationSafetyPolicy
         [AutomationTypeIds.ActionMaximizeWindow] = AutomationSafetyLevel.Moderate,
         [AutomationTypeIds.ActionRestoreWindow] = AutomationSafetyLevel.Moderate,
         [AutomationTypeIds.ActionInjectText] = AutomationSafetyLevel.Moderate,
+        [AutomationTypeIds.ActionConnectorSend] = AutomationSafetyLevel.Moderate,
         [AutomationTypeIds.ActionCloseWindow] = AutomationSafetyLevel.Dangerous,
     };
 
@@ -69,7 +70,7 @@ public sealed class AutomationSafetyPolicy : IAutomationSafetyPolicy
         if (string.IsNullOrWhiteSpace(json))
             return [];
 
-        return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        return Domain.Utilities.JsonStringListParser.Parse(json);
     }
 
     public async Task SetAllowlistedActionsAsync(IReadOnlyList<string> actionTypeIds, CancellationToken cancellationToken = default)

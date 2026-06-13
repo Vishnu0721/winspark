@@ -1,10 +1,13 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Toolkit.Uwp.Notifications;
 using Serilog;
+using WinSpark.App.Services;
 using WinSpark.App.ViewModels;
+using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Infrastructure.Data;
 using WinSpark.Infrastructure.DependencyInjection;
@@ -27,8 +30,13 @@ public partial class App : Application
 
     private async void OnStartup(object sender, StartupEventArgs e)
     {
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+
         SerilogConfiguration.ConfigureBootstrapLogger();
         SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
+        ToastRegistrationService.EnsureRegistered(AppUserModelId);
         ToastNotificationManagerCompat.OnActivated += _ => { };
 
         try
@@ -60,6 +68,12 @@ public partial class App : Application
 
             Log.Information("winSpark application starting");
 
+            var gptService = Services.GetRequiredService<IGptService>();
+            Log.Information(
+                "AgentContext initialized — session history={HistoryCount}, systemPromptChars={PromptChars}",
+                gptService.Context.MessageCount,
+                gptService.Context.SystemPrompt.Length);
+
             var mainViewModel = Services.GetRequiredService<MainViewModel>();
             mainViewModel.RefreshPluginContributions();
 
@@ -77,6 +91,29 @@ public partial class App : Application
                 MessageBoxImage.Error);
             Shutdown(-1);
         }
+    }
+
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log.Error(e.Exception, "Unhandled UI thread exception");
+        MessageBox.Show(
+            $"winSpark encountered an error and will stay open:\n{e.Exception.Message}",
+            "winSpark Error",
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
+        e.Handled = true;
+    }
+
+    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        if (e.ExceptionObject is Exception ex)
+            Log.Fatal(ex, "Unhandled domain exception");
+    }
+
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        Log.Error(e.Exception, "Unobserved task exception");
+        e.SetObserved();
     }
 
     private async void OnExit(object sender, ExitEventArgs e)

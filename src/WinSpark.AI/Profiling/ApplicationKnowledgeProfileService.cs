@@ -3,6 +3,7 @@ using WinSpark.Domain.Enums;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Models.AI;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.AI.Profiling;
 
@@ -33,9 +34,9 @@ public sealed class ApplicationKnowledgeProfileService : IApplicationKnowledgePr
             ProcessName = entity.ProcessName,
             FriendlyName = entity.FriendlyName,
             ApplicationPurpose = "Profiled application",
-            ObservedPatterns = JsonSerializer.Deserialize<List<string>>(entity.DetectedPatternsJson) ?? [],
-            CommonControls = JsonSerializer.Deserialize<List<string>>(entity.DetectedControlsJson) ?? [],
-            CommonUserActions = JsonSerializer.Deserialize<List<string>>(entity.SupportedActionsJson) ?? [],
+            ObservedPatterns = JsonStringListParser.Parse(entity.DetectedPatternsJson),
+            CommonControls = JsonStringListParser.Parse(entity.DetectedControlsJson),
+            CommonUserActions = JsonStringListParser.Parse(entity.SupportedActionsJson),
             UpdatedAtUtc = entity.UpdatedAtUtc
         };
     }

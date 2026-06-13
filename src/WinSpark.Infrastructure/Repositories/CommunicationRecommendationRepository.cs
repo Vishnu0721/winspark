@@ -15,9 +15,9 @@ public sealed class CommunicationRecommendationRepository : ICommunicationRecomm
         await using var connection = await _connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO CommunicationRecommendations (RecommendationId, AgentId, Category, Title, Description, Confidence, IsDismissed, GeneratedAtUtc)
-            VALUES ($id, $agentId, $category, $title, $desc, $confidence, $dismissed, $generated)
-            RETURNING Id;
+            INSERT OR IGNORE INTO CommunicationRecommendations (RecommendationId, AgentId, Category, Title, Description, Confidence, IsDismissed, GeneratedAtUtc)
+            VALUES ($id, $agentId, $category, $title, $desc, $confidence, $dismissed, $generated);
+            SELECT Id FROM CommunicationRecommendations WHERE RecommendationId=$id;
             """;
         command.Parameters.AddWithValue("$id", recommendation.RecommendationId);
         command.Parameters.AddWithValue("$agentId", recommendation.AgentId);

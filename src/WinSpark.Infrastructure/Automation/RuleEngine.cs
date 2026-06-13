@@ -231,6 +231,12 @@ public sealed class RuleEngine : IRuleEngine, IDisposable
         if (trigger is null || !trigger.Matches(busEvent, rule.Trigger))
             return false;
 
+        if (!AutomationRuleMatcher.MatchesTriggerParameters(rule.Trigger, context))
+            return false;
+
+        if (!AutomationRuleMatcher.PassesUnreadGate(rule, context))
+            return false;
+
         if (rule.Conditions.Count == 0)
             return true;
 

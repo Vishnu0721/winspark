@@ -1,10 +1,10 @@
 {
-  "validatedAtUtc": "2026-06-08T12:03:56.4876142Z",
-  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260608-120355.db",
-  "schemaVersion": 5,
+  "validatedAtUtc": "2026-06-13T09:19:10.8663160Z",
+  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260613-091910.db",
+  "schemaVersion": 15,
   "validatorProcess": {
-    "Id": 21688,
-    "MemoryMb": 91
+    "Id": 14112,
+    "MemoryMb": 99
   },
   "notepad_e2e": {
     "1_window_detected": {
@@ -16,11 +16,11 @@
       "pass": true,
       "processes": [
         {
-          "Id": 39864,
+          "Id": 27092,
           "Name": "Notepad"
         },
         {
-          "Id": 39864,
+          "Id": 27092,
           "Name": "Notepad"
         }
       ],
@@ -28,12 +28,12 @@
     },
     "3_context_extracted": {
       "pass": true,
-      "Summary": "Notepad: 1 open document(s). Active: *share point",
-      "WindowTitle": "*share point - Notepad",
+      "Summary": "Notepad: 1 open document(s). Active: *video drive",
+      "WindowTitle": "*video drive - Notepad",
       "Properties": {
         "openDocumentCount": "1",
-        "activeDocument": "*share point",
-        "recentDocuments": "*share point; Notepad"
+        "activeDocument": "*video drive",
+        "recentDocuments": "*video drive; Notepad; *share point"
       }
     },
     "4_controls_discovered": {
@@ -42,7 +42,7 @@
     },
     "5_events_generated": {
       "pass": true,
-      "count": 4,
+      "count": 2,
       "types": [
         4,
         0
@@ -50,13 +50,14 @@
     },
     "6_ai_context_generated": {
       "pass": true,
-      "Summary": "Active: Cursor \u2014 Cursor Agents. 9 windows, 20 recent events.",
+      "Summary": "Active: WhatsApp \u2014 WhatsApp. 9 windows, 20 recent events.",
       "windowCount": 9
     },
     "7_recommendation_generated": {
       "pass": true,
-      "count": 1,
+      "count": 2,
       "titles": [
+        "Frequent Notepad usage detected",
         "Auto-save reminder for long editing sessions"
       ]
     },
@@ -70,8 +71,8 @@
     "10_automation_executes": {
       "pass": true,
       "Success": true,
-      "Message": "Notification shown: winSpark",
-      "durationMs": 6
+      "Message": "Notification shown: winSpark validation: Notepad E2E test notification",
+      "durationMs": 23
     }
   },
   "explorer_e2e": {
@@ -82,16 +83,16 @@
     "current_folder_detection": {
       "pass": true,
       "folder": "bv793",
-      "Summary": "Explorer: bv793. 1 recent, 1 frequent folders tracked."
+      "Summary": "Explorer: bv793. 9 recent, 9 frequent folders tracked."
     },
     "workflow_detection": {
       "pass": true,
-      "workflowCount": 0,
+      "workflowCount": 10,
       "note": "records steps; detection requires repeated sequences"
     },
     "recommendations": {
       "pass": true,
-      "count": 1
+      "count": 4
     },
     "rule_templates": {
       "pass": true,
@@ -113,22 +114,24 @@
     },
     "browser_detection": {
       "pass": true,
-      "Summary": "Chrome: Auth ()",
+      "Summary": "Chrome: Example Domain \u2014 example.com (1 window(s))",
       "Properties": {
         "browser": "Chrome",
-        "domain": "",
-        "page": "Auth",
-        "openBrowserWindows": "2"
+        "domain": "example.com",
+        "page": "Example Domain",
+        "tabTitle": "Example Domain",
+        "url": "example.com",
+        "openBrowserWindows": "1"
       }
     },
     "domain_detection": {
       "pass": true,
-      "domain": "",
+      "domain": "example.com",
       "heuristic": true
     },
     "recommendations": {
       "items": [
-        "Active browsing: Auth"
+        "Active browsing: Example Domain"
       ]
     },
     "draft_automations": {
@@ -141,7 +144,7 @@
         "pass": true,
         "processes": [
           {
-            "Id": 22700,
+            "Id": 29028,
             "Name": "WhatsApp.Root",
             "PackageName": "5319275A.WhatsAppDesktop_2.2620.102.0_x64__cv1g1gvanyjgm"
           }
@@ -161,31 +164,42 @@
       },
       "window_discovery": {
         "pass": true,
-        "windowCount": 1,
+        "windowCount": 3,
         "titles": [
+          {
+            "Title": "WhatsAppOcrQualityHelper.cs - winspark - Cursor",
+            "ProcessName": "Cursor.exe",
+            "ProcessId": 3496
+          },
+          {
+            "Title": "(1) WhatsApp",
+            "ProcessName": "msedgewebview2.exe",
+            "ProcessId": 17696
+          },
           {
             "Title": "WhatsApp",
             "ProcessName": "WhatsApp.Root.exe",
-            "ProcessId": 22700
+            "ProcessId": 29028
           }
         ]
       },
       "ui_automation": {
         "pass": true,
-        "controlCount": 20,
+        "controlCount": 28,
         "controlTypes": [
           "Window",
           "WhatsApp",
           "Pane",
           "Non Client Input Sink Window",
+          "AppWindow Custom Title Bar",
+          "Button",
+          "Minimize",
+          "Restore",
+          "Close",
           "Other",
           "System Menu Bar",
           "MenuItem",
-          "System",
-          "Button",
-          "Restore",
-          "Maximize",
-          "Close"
+          "System"
         ],
         "hasConversationList": false,
         "hasChatWindow": true,
@@ -240,12 +254,12 @@
     "window_discovery": {
       "pass": true,
       "windowCount": 10,
-      "durationMs": 72.1812
+      "durationMs": 168.4826
     },
     "ui_tree_discovery": {
       "pass": true,
-      "controlCount": 45,
-      "durationMs": 178.1514
+      "controlCount": 47,
+      "durationMs": 484.9059
     },
     "control_types_found": [
       "Window",
@@ -259,6 +273,7 @@
       "Button",
       "Pane",
       "Pane",
+      "Pane",
       "Other",
       "Button",
       "Button",
@@ -266,7 +281,6 @@
       "Other",
       "Button",
       "TextBox",
-      "Pane",
       "Pane"
     ],
     "button_detection": {
@@ -277,12 +291,12 @@
     },
     "read_control_values": {
       "pass": true,
-      "sampleValue": "Auth | Cursor - The best way to code with AI - Google Chrome"
+      "sampleValue": "Example Domain - Google Chrome"
     },
     "interaction_read": {
       "pass": true,
-      "readValue": "Auth | Cursor - The best way to code with AI - Google Chrome",
-      "name": "Auth | Cursor - The best way to code with AI - Google Chrome"
+      "readValue": "Example Domain - Google Chrome",
+      "name": "Example Domain - Google Chrome"
     },
     "write_control_values": {
       "implemented": true,
@@ -294,7 +308,7 @@
   "ai_validation": {
     "desktop_context_engine": {
       "pass": true,
-      "Summary": "Active:  \u2014 No window. 10 windows, 20 recent events.",
+      "Summary": "Active: WhatsApp \u2014 WhatsApp. 10 windows, 20 recent events.",
       "isMock": false
     },
     "recommendation_engine": {
@@ -315,56 +329,56 @@
       "activeProvider": null,
       "ollamaHealthy": false,
       "ollamaMessage": "No connection could be made because the target machine actively refused it. (localhost:11434)",
-      "providersChecked": 5
+      "providersChecked": 6
     },
     "memory_service": {
       "pass": true,
       "isMock": false
     },
     "application_profiles": {
-      "count": 4,
+      "count": 14,
       "isMock": false
     },
     "workflow_detection": {
       "pass": true,
-      "recentCount": 0
+      "recentCount": 5
     }
   },
   "database_validation_temp_db": {
-    "Applications": 12,
-    "Events": 277,
-    "ApplicationSnapshots": 155,
-    "AutomationRules": 7,
+    "Applications": 23,
+    "Events": 7199,
+    "ApplicationSnapshots": 5259,
+    "AutomationRules": 45,
     "Recommendations": 0,
-    "AIMemory": 4,
-    "DetectedWorkflows": 0,
-    "WorkflowPatterns": 0,
-    "CommunicationContexts": 8,
-    "ConversationSummaries": 3,
+    "AIMemory": 30,
+    "DetectedWorkflows": 159,
+    "WorkflowPatterns": 4846,
+    "CommunicationContexts": 6669,
+    "ConversationSummaries": 553,
     "MeetingInsights": 0,
     "ActionItems": 0,
-    "CommunicationRecommendations": 2,
-    "AgentRecommendations": 0,
-    "ContextSnapshots": 0,
-    "IntentHistory": 6
+    "CommunicationRecommendations": 86,
+    "AgentRecommendations": 336,
+    "ContextSnapshots": 1,
+    "IntentHistory": 36
   },
   "performance": {
-    "memory_mb": 143,
-    "cpu_total_ms": 4843.75,
-    "window_discovery_ms": 60,
-    "context_generation_ms": 0,
-    "recommendation_generation_ms": 0,
-    "automation_execution_ms": 1,
+    "memory_mb": 156,
+    "cpu_total_ms": 19078.125,
+    "window_discovery_ms": 281,
+    "context_generation_ms": 7,
+    "recommendation_generation_ms": 1,
+    "automation_execution_ms": 4,
     "recent_event_count": 100
   },
   "approval_flow": {
     "rule_created": {
       "pass": true,
-      "ruleId": 8
+      "ruleId": 46
     },
     "rule_persisted": {
       "pass": true,
-      "Name": "Harness approval test 120413"
+      "Name": "Harness approval test 091942"
     },
     "audit_written": {
       "pass": true
@@ -386,7 +400,7 @@
   "e2e_scenarios": {
     "scenario1_notepad": {
       "detected": true,
-      "context": "Notepad: 1 open document(s). Active: *share point",
+      "context": "Notepad: 1 open document(s). Active: *video drive",
       "draftCount": 1,
       "intentDraft": true
     },
@@ -408,25 +422,25 @@
     },
     "communication_db_populated": {
       "pass": true,
-      "CommunicationContexts": 12
+      "CommunicationContexts": 6673
     },
     "notepad_approval_execution": {
       "pass": true,
-      "ruleId": 9
+      "ruleId": 47
     }
   },
   "production_database": {
     "path": "C:\\Users\\bv793\\AppData\\Local\\winSpark\\winspark.db",
     "exists": true,
     "record_counts": {
-      "Events": 277,
-      "Applications": 12,
+      "Events": 7199,
+      "Applications": 23,
       "Recommendations": 0,
-      "AIMemory": 4,
-      "CommunicationContexts": 12,
-      "AgentRecommendations": 0
+      "AIMemory": 30,
+      "CommunicationContexts": 6673,
+      "AgentRecommendations": 336
     },
-    "file_size_kb": 548
+    "file_size_kb": 69428
   },
   "verdict": "completed"
 }

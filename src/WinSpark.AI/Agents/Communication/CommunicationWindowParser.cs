@@ -3,7 +3,7 @@ using WinSpark.Domain.Models;
 
 namespace WinSpark.AI.Agents.Communication;
 
-internal static class CommunicationWindowParser
+public static class CommunicationWindowParser
 {
     public static WindowInfo? FindActiveWindow(IReadOnlyList<WindowInfo> windows, Func<string, bool> supportsProcess) =>
         windows.FirstOrDefault(w => w.IsActive && supportsProcess(w.ProcessName))
@@ -11,8 +11,25 @@ internal static class CommunicationWindowParser
 
     public static int ExtractUnreadCount(string title)
     {
-        var match = Regex.Match(title, @"\((\d+)\s*(?:unread|new|messages?)?\)", RegexOptions.IgnoreCase);
-        return match.Success ? int.Parse(match.Groups[1].Value) : 0;
+        if (string.IsNullOrWhiteSpace(title))
+            return 0;
+
+        var patterns = new[]
+        {
+            @"\((\d+)\s+unread\)",
+            @"\((\d+)\s+new(?:\s+messages?)?\)",
+            @"\((\d+)\s+messages?\)",
+            @"(\d+)\s+unread\b"
+        };
+
+        foreach (var pattern in patterns)
+        {
+            var match = Regex.Match(title, pattern, RegexOptions.IgnoreCase);
+            if (match.Success && int.TryParse(match.Groups[1].Value, out var count) && count > 0)
+                return count;
+        }
+
+        return 0;
     }
 
     public static bool ContainsMention(string text) =>

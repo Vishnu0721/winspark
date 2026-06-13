@@ -29,6 +29,7 @@ public static class AutomationTypeIds
     public const string ActionRestoreWindow = "action.window.restore";
     public const string ActionCloseWindow = "action.window.close";
     public const string ActionInjectText = "action.text.inject";
+    public const string ActionConnectorSend = "action.connector.send";
 }
 
 public static class BusEventTypes

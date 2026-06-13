@@ -20,18 +20,9 @@ public sealed class LocalLlmProvider : BaseChatProvider
     public override Task<ChatCompletionResult> CompleteChatAsync(ChatCompletionRequest request, CancellationToken cancellationToken = default)
     {
         var model = request.Model ?? DefaultModel;
-        var lastMessage = request.Messages.LastOrDefault()?.Content ?? string.Empty;
-
-        var content = $"[Local LLM - {model}] Processed: {lastMessage[..Math.Min(lastMessage.Length, 200)]}";
-        return Task.FromResult(new ChatCompletionResult
-        {
-            Success = true,
-            Content = content,
-            ProviderId = ProviderId,
-            Model = model,
-            PromptTokens = EstimateTokens(lastMessage),
-            CompletionTokens = EstimateTokens(content),
-            EstimatedCostUsd = 0m
-        });
+        return Task.FromResult(Failure(
+            ProviderId,
+            model,
+            "Local LLM stub cannot generate replies — configure OpenAI, GPT-5.5 Turbo, or Ollama."));
     }
 }

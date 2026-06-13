@@ -84,7 +84,17 @@ public sealed class AIGateway : IAIGateway
             await RecordUsageAsync(provider.ProviderId, result, "chat", cancellationToken).ConfigureAwait(false);
 
             if (result.Success)
+            {
+                if (ChatResponseQuality.IsEchoOrStub(result.Content, request))
+                {
+                    _logger.LogWarning(
+                        "Provider {ProviderId} returned echo/stub content — trying failover.",
+                        provider.ProviderId);
+                    continue;
+                }
+
                 return result;
+            }
 
             _logger.LogWarning("Provider {ProviderId} failed: {Error}. Trying failover.", provider.ProviderId, result.ErrorMessage);
         }
@@ -161,6 +171,7 @@ public sealed class AIGateway : IAIGateway
     {
         var defaults = new[]
         {
+            (Providers.GPT55TurboProvider.Id, "GPT-5.5 Turbo", "OpenAI", "https://api.openai.com/v1", Providers.GPT55TurboProvider.DefaultModelName, 0), // model id: gpt-5.5
             (Providers.OpenAIProvider.Id, "OpenAI", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", 1),
             (Providers.AnthropicProvider.Id, "Anthropic Claude", "Anthropic", "https://api.anthropic.com/v1", "claude-3-5-haiku-20241022", 2),
             (Providers.GeminiProvider.Id, "Google Gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-1.5-flash", 3),
@@ -178,8 +189,9 @@ public sealed class AIGateway : IAIGateway
                 ProviderId = id,
                 DisplayName = name,
                 ProviderKind = kind,
-                IsEnabled = id is Providers.LocalLlmProvider.Id or Providers.OllamaProvider.Id,
-                IsPrimary = id == Providers.LocalLlmProvider.Id,
+                IsEnabled = id is Providers.GPT55TurboProvider.Id or Providers.OpenAIProvider.Id
+                    or Providers.LocalLlmProvider.Id or Providers.OllamaProvider.Id,
+                IsPrimary = id == Providers.GPT55TurboProvider.Id,
                 BaseUrl = url,
                 DefaultModel = model,
                 Priority = priority,

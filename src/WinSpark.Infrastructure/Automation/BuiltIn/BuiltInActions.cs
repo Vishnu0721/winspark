@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Toolkit.Uwp.Notifications;
+using WinSpark.AI.Agents.Communication;
+using WinSpark.Infrastructure.Automation;
 using WinSpark.Domain.Constants;
 using WinSpark.Domain.Enums;
 using WinSpark.Domain.Interfaces.Automation;
@@ -80,23 +82,129 @@ internal sealed class ShowNotificationAction : IAutomationAction
 
     public Task<AutomationActionResult> ExecuteAsync(AutomationContext context, AutomationActionDefinition definition, CancellationToken cancellationToken = default)
     {
-        var title = definition.Parameters.TryGetValue("title", out var t) ? t : "winSpark";
-        var message = definition.Parameters.TryGetValue("message", out var m) ? m : context.WindowTitle;
+        if (context.Rule is not null && !AutomationRuleMatcher.PassesUnreadGate(context.Rule, context))
+            return Task.FromResult(AutomationActionResult.Succeeded("Skipped — no unread messages detected"));
+
+        var message = BuildNotificationMessage(context, definition);
+        var title = BuildNotificationTitle(context, definition);
+
+        if (message.Contains("unread", StringComparison.OrdinalIgnoreCase) &&
+            CommunicationWindowParser.ExtractUnreadCount(context.WindowTitle) == 0)
+            return Task.FromResult(AutomationActionResult.Succeeded("Skipped — no unread messages in window title"));
 
         try
         {
             new ToastContentBuilder()
                 .AddText(title)
                 .AddText(message)
-                .Show();
+                .Show(toast => toast.ExpirationTime = DateTimeOffset.Now.AddMinutes(10));
 
-            return Task.FromResult(AutomationActionResult.Succeeded($"Notification shown: {title}"));
+            return Task.FromResult(AutomationActionResult.Succeeded($"Notification shown: {message}"));
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to show toast notification");
+            _logger.LogWarning(ex, "Failed to show toast notification: {Title} — {Message}", title, message);
             return Task.FromResult(AutomationActionResult.Failed(ex.Message));
         }
+    }
+
+    private static string BuildNotificationTitle(AutomationContext context, AutomationActionDefinition definition)
+    {
+        if (definition.Parameters.TryGetValue("title", out var custom) && !string.IsNullOrWhiteSpace(custom))
+            return custom;
+
+        if (!string.IsNullOrWhiteSpace(context.Rule?.Name))
+            return context.Rule.Name;
+
+        return "winSpark";
+    }
+
+    private static string BuildNotificationMessage(AutomationContext context, AutomationActionDefinition definition)
+    {
+        if (definition.Parameters.TryGetValue("message", out var custom) && !string.IsNullOrWhiteSpace(custom) && !IsGenericMessage(custom))
+            return custom;
+
+        var app = FormatAppName(context.ProcessName);
+        var window = string.IsNullOrWhiteSpace(context.WindowTitle) ? string.Empty : $" — {context.WindowTitle}";
+        var rule = string.IsNullOrWhiteSpace(context.Rule?.Name) ? string.Empty : $" ({context.Rule.Name})";
+
+        if (!string.IsNullOrWhiteSpace(context.EventType))
+        {
+            return context.EventType switch
+            {
+                BusEventTypes.WindowOpened => $"{app} window opened{window}{rule}",
+                BusEventTypes.WindowClosed => $"{app} window closed{window}{rule}",
+                BusEventTypes.WindowActivated => $"{app} is now active{window}{rule}",
+                BusEventTypes.WindowTitleChanged => $"{app} context updated{window}{rule}",
+                BusEventTypes.NotificationReceived => $"Captured notification from {app}: {context.WindowTitle}",
+                BusEventTypes.ProcessStarted => $"{app} process started{rule}",
+                BusEventTypes.ProcessExited => $"{app} process exited{rule}",
+                _ => $"{app}{window}{rule}"
+            };
+        }
+
+        if (!string.IsNullOrWhiteSpace(context.Source))
+            return $"{context.Source}: {app}{window}";
+
+        return string.IsNullOrWhiteSpace(window) ? $"Automation triggered for {app}{rule}" : $"{app}{window}{rule}";
+    }
+
+    private static bool IsGenericMessage(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return true;
+
+        ReadOnlySpan<string> templates =
+        [
+            "Automation rule executed",
+            "A new process was detected by winSpark.",
+            "Notepad opened",
+            "Chrome started",
+            "Edge started",
+            "Browser started",
+            "File Explorer opened",
+            "Gmail tab active",
+            "Explorer workflow started",
+            "Consider focusing on one task",
+            "Notification received",
+            "AI suggested automation",
+            "WhatsApp unread messages — review manually"
+        ];
+
+        foreach (var template in templates)
+        {
+            if (message.Equals(template, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return message.Length < 28 &&
+               (message.Contains(" opened", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains(" started", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string FormatAppName(string processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName))
+            return "Application";
+
+        var name = processName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? processName[..^4]
+            : processName;
+
+        if (name.Contains("whatsapp", StringComparison.OrdinalIgnoreCase))
+            return "WhatsApp";
+        if (name.Contains("outlook", StringComparison.OrdinalIgnoreCase))
+            return "Outlook";
+        if (name.Contains("chrome", StringComparison.OrdinalIgnoreCase))
+            return "Chrome";
+        if (name.Contains("msedge", StringComparison.OrdinalIgnoreCase))
+            return "Edge";
+        if (name.Contains("notepad", StringComparison.OrdinalIgnoreCase))
+            return "Notepad";
+        if (name.Contains("explorer", StringComparison.OrdinalIgnoreCase))
+            return "File Explorer";
+
+        return name;
     }
 }
 

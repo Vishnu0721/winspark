@@ -52,12 +52,21 @@ public sealed class CommunicationAgentManager : ICommunicationAgentManager
         if (string.IsNullOrWhiteSpace(processName))
             return null;
 
+        await _discoveryEngine.DiscoverAsync(cancellationToken).ConfigureAwait(false);
+
         var agent = GetAgentForProcess(processName);
         if (agent is null)
             return null;
 
         var context = await agent.ExtractConversationContextAsync(cancellationToken).ConfigureAwait(false);
-        await PersistContextAsync(context, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await PersistContextAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Context extraction succeeded even if persistence failed.
+        }
         return context;
     }
 
@@ -87,16 +96,23 @@ public sealed class CommunicationAgentManager : ICommunicationAgentManager
 
             foreach (var rec in recs)
             {
-                await _recommendationRepository.InsertAsync(new Domain.Entities.CommunicationRecommendationEntity
+                try
                 {
-                    RecommendationId = rec.RecommendationId,
-                    AgentId = rec.AgentId,
-                    Category = rec.Category,
-                    Title = rec.Title,
-                    Description = rec.Description,
-                    Confidence = rec.Confidence,
-                    GeneratedAtUtc = rec.GeneratedAtUtc
-                }, cancellationToken).ConfigureAwait(false);
+                    await _recommendationRepository.InsertAsync(new Domain.Entities.CommunicationRecommendationEntity
+                    {
+                        RecommendationId = rec.RecommendationId,
+                        AgentId = rec.AgentId,
+                        Category = rec.Category,
+                        Title = rec.Title,
+                        Description = rec.Description,
+                        Confidence = rec.Confidence,
+                        GeneratedAtUtc = rec.GeneratedAtUtc
+                    }, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Ignore duplicate or transient persistence errors during refresh.
+                }
             }
         }
 

@@ -45,6 +45,9 @@ public sealed class ApplicationNameFormatter : IApplicationNameFormatter
         if (uwpName is not null)
             return uwpName;
 
+        if (baseName.Contains("whatsapp", StringComparison.OrdinalIgnoreCase))
+            return "WhatsApp";
+
         if (KnownNames.TryGetValue(baseName, out var known))
             return known;
 

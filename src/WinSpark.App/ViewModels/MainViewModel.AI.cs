@@ -1,12 +1,14 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using WinSpark.AI.Providers;
 using WinSpark.AI.Services;
 using WinSpark.Domain.Constants;
 using WinSpark.Domain.Entities;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Models.AI;
+using WinSpark.Domain.Models.Automation;
 
 namespace WinSpark.App.ViewModels;
 
@@ -21,18 +23,23 @@ public partial class MainViewModel
     private IAIProviderRepository _aiProviderRepository = null!;
     private ISettingsRepository _settingsRepository = null!;
     private IIntentHistoryRepository _intentHistoryRepository = null!;
+    private IDesktopContextService _desktopContextService = null!;
+    private IWorkflowAnalysisService _workflowAnalysisService = null!;
+    private IAiAutomationRecommendationService _aiAutomationRecommendationService = null!;
 
     [ObservableProperty] private bool _aiEnabled = true;
-    [ObservableProperty] private string _selectedAiProviderId = LocalLlmProviderId;
+    [ObservableProperty] private string _selectedAiProviderId = Gpt55TurboProviderId;
     [ObservableProperty] private string _aiApiKey = string.Empty;
     [ObservableProperty] private string _aiDefaultModel = string.Empty;
     [ObservableProperty] private int _aiMaxTokens = WinSparkConstants.DefaultAiMaxTokens;
     [ObservableProperty] private int _aiRateLimitPerMinute = WinSparkConstants.DefaultAiRateLimitPerMinute;
+    [ObservableProperty] private double _aiTemperature = 0.2;
     [ObservableProperty] private bool _aiAllowSensitiveData;
     [ObservableProperty] private string _aiStatus = "AI settings not loaded.";
     [ObservableProperty] private string _aiContextSummary = "No context captured yet.";
     [ObservableProperty] private string _naturalLanguageInput = string.Empty;
     [ObservableProperty] private string _intentResult = string.Empty;
+    [ObservableProperty] private string _intentAiReasoning = string.Empty;
     [ObservableProperty] private string _draftRulePreview = string.Empty;
     [ObservableProperty] private int _aiTotalRequests;
     [ObservableProperty] private int _aiTotalTokens;
@@ -40,8 +47,11 @@ public partial class MainViewModel
 
     public ObservableCollection<AIProviderItemViewModel> AiProviders { get; } = [];
     public ObservableCollection<AIRecommendationItemViewModel> AiRecommendations { get; } = [];
+    public ObservableCollection<AiAutomationRecommendationItemViewModel> AiAutomationRecommendations { get; } = [];
+    public ObservableCollection<WorkflowInsightItemViewModel> AiWorkflowInsights { get; } = [];
     public ObservableCollection<AIEventAnalysisItemViewModel> AiEventAnalyses { get; } = [];
 
+    private const string Gpt55TurboProviderId = "gpt55-turbo";
     private const string LocalLlmProviderId = "local";
 
     private void InitializeAi(
@@ -53,7 +63,10 @@ public partial class MainViewModel
         IEventAnalysisEngine eventAnalysisEngine,
         IAIProviderRepository aiProviderRepository,
         ISettingsRepository settingsRepository,
-        IIntentHistoryRepository intentHistoryRepository)
+        IIntentHistoryRepository intentHistoryRepository,
+        IDesktopContextService desktopContextService,
+        IWorkflowAnalysisService workflowAnalysisService,
+        IAiAutomationRecommendationService aiAutomationRecommendationService)
     {
         _aiGateway = aiGateway;
         _aiSafetyService = aiSafetyService;
@@ -64,6 +77,9 @@ public partial class MainViewModel
         _aiProviderRepository = aiProviderRepository;
         _settingsRepository = settingsRepository;
         _intentHistoryRepository = intentHistoryRepository;
+        _desktopContextService = desktopContextService;
+        _workflowAnalysisService = workflowAnalysisService;
+        _aiAutomationRecommendationService = aiAutomationRecommendationService;
     }
 
     private async Task InitializeAiAsync()
@@ -79,8 +95,13 @@ public partial class MainViewModel
         if (int.TryParse(rateLimit, out var rl))
             AiRateLimitPerMinute = rl;
 
+        var temperature = await _settingsRepository.GetValueAsync(WinSparkConstants.SettingsAiTemperature).ConfigureAwait(false);
+        if (double.TryParse(temperature, out var temp))
+            AiTemperature = temp;
+
         AiAllowSensitiveData = _aiSafetyService.AllowSensitiveDataInPrompts;
-        AiDefaultModel = await _settingsRepository.GetValueAsync(WinSparkConstants.SettingsAiDefaultModel).ConfigureAwait(false) ?? string.Empty;
+        var savedModel = await _settingsRepository.GetValueAsync(WinSparkConstants.SettingsAiDefaultModel).ConfigureAwait(false);
+        AiDefaultModel = string.IsNullOrWhiteSpace(savedModel) ? "gpt-5.5" : NormalizeGpt55Model(savedModel);
 
         var providers = await _aiProviderRepository.GetAllAsync().ConfigureAwait(false);
         await _dispatcher.InvokeAsync(() =>
@@ -101,6 +122,7 @@ public partial class MainViewModel
 
         await RefreshAiMetricsAsync().ConfigureAwait(false);
         await RefreshAiRecommendationsAsync().ConfigureAwait(false);
+        await RefreshAiWorkflowInsightsAsync().ConfigureAwait(false);
         await _dispatcher.InvokeAsync(() => AiStatus = "AI settings loaded.");
     }
 
@@ -109,17 +131,58 @@ public partial class MainViewModel
     {
         await _aiGateway.SetEnabledAsync(AiEnabled).ConfigureAwait(false);
         await _aiGateway.SetActiveProviderAsync(SelectedAiProviderId).ConfigureAwait(false);
-        await _settingsRepository.SetValueAsync(WinSparkConstants.SettingsAiDefaultModel, AiDefaultModel).ConfigureAwait(false);
+        var normalizedModel = NormalizeGpt55Model(AiDefaultModel);
+        await _settingsRepository.SetValueAsync(WinSparkConstants.SettingsAiDefaultModel, normalizedModel).ConfigureAwait(false);
         await _settingsRepository.SetValueAsync(WinSparkConstants.SettingsAiMaxTokens, AiMaxTokens.ToString()).ConfigureAwait(false);
         await _settingsRepository.SetValueAsync(WinSparkConstants.SettingsAiRateLimitPerMinute, AiRateLimitPerMinute.ToString()).ConfigureAwait(false);
+        await _settingsRepository.SetValueAsync(WinSparkConstants.SettingsAiTemperature, AiTemperature.ToString(System.Globalization.CultureInfo.InvariantCulture)).ConfigureAwait(false);
         await _settingsRepository.SetValueAsync(WinSparkConstants.SettingsAiAllowSensitiveData, AiAllowSensitiveData ? "true" : "false").ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(AiApiKey))
         {
+            var entity = await _aiProviderRepository.GetByProviderIdAsync(SelectedAiProviderId).ConfigureAwait(false)
+                         ?? new AIProviderEntity
+                         {
+                             ProviderId = SelectedAiProviderId,
+                             DisplayName = SelectedAiProviderId,
+                             ProviderKind = "OpenAI",
+                             IsEnabled = true,
+                             BaseUrl = "https://api.openai.com/v1",
+                             DefaultModel = normalizedModel,
+                             Priority = 0,
+                             CreatedAtUtc = DateTime.UtcNow
+                         };
+            entity.ApiKeyEncrypted = ApiKeyProtector.Protect(AiApiKey);
+            entity.DefaultModel = normalizedModel;
+            entity.IsEnabled = true;
+            entity.UpdatedAtUtc = DateTime.UtcNow;
+            await _aiProviderRepository.UpsertAsync(entity).ConfigureAwait(false);
+
+            if (string.Equals(SelectedAiProviderId, Gpt55TurboProviderId, StringComparison.OrdinalIgnoreCase))
+            {
+                var openAi = await _aiProviderRepository.GetByProviderIdAsync(OpenAIProvider.Id).ConfigureAwait(false)
+                             ?? new AIProviderEntity
+                             {
+                                 ProviderId = OpenAIProvider.Id,
+                                 DisplayName = "OpenAI",
+                                 ProviderKind = "OpenAI",
+                                 BaseUrl = "https://api.openai.com/v1",
+                                 Priority = 1,
+                                 CreatedAtUtc = DateTime.UtcNow
+                             };
+                openAi.ApiKeyEncrypted = entity.ApiKeyEncrypted;
+                openAi.DefaultModel = "gpt-4o-mini";
+                openAi.IsEnabled = true;
+                openAi.UpdatedAtUtc = DateTime.UtcNow;
+                await _aiProviderRepository.UpsertAsync(openAi).ConfigureAwait(false);
+            }
+        }
+        else
+        {
             var entity = await _aiProviderRepository.GetByProviderIdAsync(SelectedAiProviderId).ConfigureAwait(false);
             if (entity is not null)
             {
-                entity.ApiKeyEncrypted = ApiKeyProtector.Protect(AiApiKey);
+                entity.DefaultModel = normalizedModel;
                 entity.UpdatedAtUtc = DateTime.UtcNow;
                 await _aiProviderRepository.UpsertAsync(entity).ConfigureAwait(false);
             }
@@ -128,6 +191,7 @@ public partial class MainViewModel
         await _dispatcher.InvokeAsync(() =>
         {
             AiApiKey = string.Empty;
+            AiDefaultModel = normalizedModel;
             AiStatus = "AI settings saved.";
         });
     }
@@ -150,6 +214,7 @@ public partial class MainViewModel
             IntentResult = result.Success
                 ? $"Draft ready (approval required): {result.InterpretedIntent}"
                 : result.ErrorMessage ?? "Failed to process intent.";
+            IntentAiReasoning = result.AiReasoning ?? string.Empty;
             DraftRulePreview = result.DraftRule is not null
                 ? System.Text.Json.JsonSerializer.Serialize(result.DraftRule, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })
                 : string.Empty;
@@ -234,9 +299,20 @@ public partial class MainViewModel
     private async Task CheckAiProviderHealthAsync()
     {
         var health = await _aiGateway.CheckAllProvidersHealthAsync().ConfigureAwait(false);
+        var active = health.FirstOrDefault(h => string.Equals(h.ProviderId, SelectedAiProviderId, StringComparison.OrdinalIgnoreCase));
         var summary = string.Join(" | ", health.Select(h => $"{h.ProviderId}: {(h.IsHealthy ? "OK" : "FAIL")}"));
-        await _dispatcher.InvokeAsync(() => AiStatus = $"Health check: {summary}");
+        var detail = active is { IsHealthy: false } && !string.IsNullOrWhiteSpace(active.Message)
+            ? $" Active provider error: {active.Message}"
+            : string.Empty;
+        await _dispatcher.InvokeAsync(() => AiStatus = $"Health check: {summary}.{detail}");
     }
+
+    private static string NormalizeGpt55Model(string model) =>
+        model.Trim() switch
+        {
+            "gpt-5.5-turbo" or "gpt55-turbo" => "gpt-5.5",
+            _ => model.Trim()
+        };
 
     [RelayCommand]
     private async Task RefreshAiMetricsAsync()
@@ -256,6 +332,114 @@ public partial class MainViewModel
         if (item is null) return;
         await _recommendationEngine.DismissRecommendationAsync(item.Id).ConfigureAwait(false);
         await RefreshAiRecommendationsAsync().ConfigureAwait(false);
+    }
+
+    [RelayCommand]
+    private async Task GenerateAiAutomationRecommendationsAsync()
+    {
+        await _dispatcher.InvokeAsync(() => AiStatus = "Generating AI automation recommendations...");
+        var items = await _aiAutomationRecommendationService.GenerateRecommendationsAsync().ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(() =>
+        {
+            AiAutomationRecommendations.Clear();
+            foreach (var item in items)
+            {
+                AiAutomationRecommendations.Add(new AiAutomationRecommendationItemViewModel
+                {
+                    Id = item.Id,
+                    Title = item.Title,
+                    Explanation = item.Explanation,
+                    Confidence = item.Confidence,
+                    AiReasoning = item.AiReasoning ?? string.Empty,
+                    DraftRule = item.DraftRule
+                });
+            }
+
+            AiStatus = items.Count > 0
+                ? $"Generated {items.Count} AI automation recommendation(s)."
+                : "No recommendations generated. Ensure AI is enabled and API key is configured.";
+        });
+    }
+
+    [RelayCommand]
+    private async Task CreateRuleFromAiRecommendationAsync(AiAutomationRecommendationItemViewModel? item)
+    {
+        if (item?.DraftRule is null)
+        {
+            await _dispatcher.InvokeAsync(() => AiStatus = "Selected recommendation has no draft rule.");
+            return;
+        }
+
+        _pendingIntentDraftRule = item.DraftRule;
+        await _dispatcher.InvokeAsync(() =>
+        {
+            DraftRulePreview = System.Text.Json.JsonSerializer.Serialize(item.DraftRule, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            IntentResult = $"Draft loaded from recommendation: {item.Title} (approval required)";
+            IntentAiReasoning = item.AiReasoning;
+        });
+    }
+
+    [RelayCommand]
+    private async Task AnalyzeWorkflowsAsync()
+    {
+        await _dispatcher.InvokeAsync(() => AiStatus = "Analyzing desktop workflows...");
+        var insights = await _workflowAnalysisService.AnalyzeRecentActivityAsync(100).ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(() =>
+        {
+            AiWorkflowInsights.Clear();
+            foreach (var w in insights)
+            {
+                AiWorkflowInsights.Add(new WorkflowInsightItemViewModel
+                {
+                    InsightId = w.InsightId,
+                    Name = w.Name,
+                    Description = w.Description,
+                    Confidence = w.Confidence,
+                    Steps = string.Join(" → ", w.Steps),
+                    Occurrences = w.Occurrences,
+                    AiReasoning = w.AiReasoning ?? string.Empty
+                });
+            }
+
+            AiStatus = insights.Count > 0
+                ? $"Detected {insights.Count} workflow pattern(s)."
+                : "No workflow patterns detected yet. Use more applications to build history.";
+        });
+    }
+
+    [RelayCommand]
+    private async Task RefreshAiWorkflowInsightsAsync()
+    {
+        var stored = await _workflowAnalysisService.GetStoredInsightsAsync(20).ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(() =>
+        {
+            AiWorkflowInsights.Clear();
+            foreach (var w in stored)
+            {
+                AiWorkflowInsights.Add(new WorkflowInsightItemViewModel
+                {
+                    InsightId = w.InsightId,
+                    Name = w.Name,
+                    Description = w.Description,
+                    Confidence = w.Confidence,
+                    Steps = string.Join(" → ", w.Steps),
+                    Occurrences = w.Occurrences,
+                    AiReasoning = w.AiReasoning ?? string.Empty
+                });
+            }
+        });
+    }
+
+    [RelayCommand]
+    private async Task AnalyzeDesktopContextAsync()
+    {
+        var intel = await _desktopContextService.AnalyzeActiveApplicationAsync().ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(() =>
+        {
+            AiContextSummary = string.IsNullOrWhiteSpace(intel.Summary)
+                ? $"{intel.ApplicationType}: {intel.BusinessPurpose} ({intel.Confidence:P0})"
+                : intel.Summary;
+        });
     }
 }
 
@@ -286,4 +470,25 @@ public sealed class AIEventAnalysisItemViewModel
     public double PriorityScore { get; init; }
     public string ContextSummary { get; init; } = string.Empty;
     public string SuggestedActions { get; init; } = string.Empty;
+}
+
+public sealed class AiAutomationRecommendationItemViewModel
+{
+    public string Id { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public string Explanation { get; init; } = string.Empty;
+    public double Confidence { get; init; }
+    public string AiReasoning { get; init; } = string.Empty;
+    public DraftAutomationRule? DraftRule { get; init; }
+}
+
+public sealed class WorkflowInsightItemViewModel
+{
+    public string InsightId { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string Description { get; init; } = string.Empty;
+    public double Confidence { get; init; }
+    public string Steps { get; init; } = string.Empty;
+    public int Occurrences { get; init; }
+    public string AiReasoning { get; init; } = string.Empty;
 }

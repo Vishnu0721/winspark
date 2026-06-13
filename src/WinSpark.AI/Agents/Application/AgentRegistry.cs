@@ -2,6 +2,7 @@ using System.Text.Json;
 using WinSpark.Domain.Interfaces.Agents;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Models.Agents;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.AI.Agents.Application;
 
@@ -49,7 +50,7 @@ public sealed class AgentRegistry : IAgentRegistry
             AgentId = entity.AgentId,
             DisplayName = entity.DisplayName,
             Version = entity.Version,
-            SupportedProcessNames = JsonSerializer.Deserialize<List<string>>(entity.SupportedProcessesJson) ?? [],
+            SupportedProcessNames = JsonStringListParser.Parse(entity.SupportedProcessesJson),
             InstalledAtUtc = entity.InstalledAtUtc,
             IsBuiltIn = entity.IsBuiltIn
         };

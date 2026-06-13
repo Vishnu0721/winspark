@@ -91,7 +91,16 @@ public sealed class DesktopContextEngine : IDesktopContextEngine
         var applications = new List<ApplicationContextEntry>();
         foreach (var group in processGroups)
         {
-            var profile = await _profileService.GetProfileAsync(group.Key, cancellationToken).ConfigureAwait(false);
+            ApplicationKnowledgeProfile? profile = null;
+            try
+            {
+                profile = await _profileService.GetProfileAsync(group.Key, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Skip profiles with legacy or malformed stored JSON.
+            }
+
             applications.Add(new ApplicationContextEntry
             {
                 ProcessName = group.Key,

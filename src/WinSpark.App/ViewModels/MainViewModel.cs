@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.Toolkit.Uwp.Notifications;
+using WinSpark.AI.Agents.Communication;
+using WinSpark.Domain.Enums;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -8,6 +11,7 @@ using WinSpark.App.Services;
 using WinSpark.Domain.Interfaces.Agents;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Automation;
+using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Interfaces.Services;
@@ -26,6 +30,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _logRefreshTimer;
     private readonly SemaphoreSlim _logRefreshLock = new(1, 1);
+    private readonly SemaphoreSlim _appIntelRefreshLock = new(1, 1);
+    private int _lastWhatsAppUnreadNotified;
+    private string _lastWhatsAppMessagePreview = string.Empty;
+    private CancellationTokenSource? _analyzeCts;
+    private long _analyzeTargetHandle;
+    private bool _suppressSelectionSideEffects;
+    private string? _pinnedProcessName;
+    private long? _pinnedWindowHandle;
+    private DateTime _lastBackgroundIntelRefresh = DateTime.MinValue;
+    private static readonly TimeSpan BackgroundIntelRefreshInterval = TimeSpan.FromSeconds(15);
 
     [ObservableProperty]
     private ApplicationGroupViewModel? _selectedApplication;
@@ -87,6 +101,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IAIProviderRepository aiProviderRepository,
         ISettingsRepository settingsRepository,
         IIntentHistoryRepository intentHistoryRepository,
+        IDesktopContextService desktopContextService,
+        IWorkflowAnalysisService workflowAnalysisService,
+        IAiAutomationRecommendationService aiAutomationRecommendationService,
         IApplicationAgentManager agentManager,
         IAgentHealthMonitoring agentHealthMonitoring,
         IWorkflowDetectionEngine workflowEngine,
@@ -99,6 +116,41 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IConversationSummaryRepository summaryRepository,
         IMeetingInsightRepository meetingInsightRepository,
         IActionItemRepository actionItemRepository,
+        IAutomationExecutionService automationExecutionService,
+        IAutomationTimelineService automationTimelineService,
+        IAutomationFeedbackService automationFeedbackService,
+        IConnectorHealthService connectorHealthService,
+        IActionPlanningService actionPlanningService,
+        IApplicationConnectorRegistry connectorRegistry,
+        IConnectorDiagnosticsService connectorDiagnosticsService,
+        IUiSelectorEngine uiSelectorEngine,
+        IConnectorValidationService connectorValidationService,
+        IReliabilityMetricsService reliabilityMetricsService,
+        IAutomationReplayService automationReplayService,
+        IWhatsAppConnectorSandbox whatsAppConnectorSandbox,
+        IWhatsAppConnectorAnalytics whatsAppConnectorAnalytics,
+        IWhatsAppDiagnosticsRepository whatsAppDiagnosticsRepository,
+        IReliabilityDashboardService reliabilityDashboardService,
+        IUnifiedSelectorRepository unifiedSelectorRepository,
+        IManualValidationService manualValidationService,
+        IOcrDiagnosticsService ocrDiagnosticsService,
+        ICertificationHarnessService certificationHarnessService,
+        IConversationIntelligenceWorkflow conversationIntelligenceWorkflow,
+        IConversationMemoryService conversationMemoryService,
+        IConversationReplyAnalyticsService conversationReplyAnalyticsService,
+        IReplyGenerationService replyGenerationService,
+        IGptService gptService,
+        IAiExecutionTraceService aiExecutionTraceService,
+        IWhatsAppMonitorService whatsAppMonitorService,
+        IWhatsAppSendService whatsAppSendService,
+        ICommitmentTracker commitmentTracker,
+        IConversationTopicTracker conversationTopicTracker,
+        IConversationStateService conversationStateService,
+        IConversationIntelligenceCertificationService conversationCertificationService,
+        IWhatsAppConversationPipelineService whatsAppConversationPipeline,
+        IWhatsAppConversationSessionService whatsAppConversationSession,
+        IWhatsAppCaptureValidationService whatsAppCaptureValidationService,
+        IWhatsAppSendValidationService whatsAppSendValidationService,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -113,11 +165,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
             windowActionService, textInjectionEngine, auditTrailRepository, componentCatalog, pluginRuleCatalog);
         InitializeSafety(safetyPolicy, retentionService, componentCatalog);
         InitializeAi(aiGateway, aiSafetyService, contextEngine, intentProcessor, recommendationEngine,
-            eventAnalysisEngine, aiProviderRepository, settingsRepository, intentHistoryRepository);
+            eventAnalysisEngine, aiProviderRepository, settingsRepository, intentHistoryRepository,
+            desktopContextService, workflowAnalysisService, aiAutomationRecommendationService);
         InitializeAgents(agentManager, agentHealthMonitoring, workflowEngine, ruleTemplateLibrary, agentRegistry, aiSafetyService);
         InitializeCommunications(communicationManager, conversationEngine, meetingEngine, actionItemEngine,
             summaryRepository, meetingInsightRepository, actionItemRepository, aiSafetyService);
         InitializeApplicationIntelligence(agentManager, communicationManager, workflowEngine, settingsRepository);
+        InitializePhase6(automationExecutionService, automationTimelineService, automationFeedbackService,
+            connectorHealthService, actionPlanningService, connectorRegistry);
+        InitializePhase7(connectorDiagnosticsService, uiSelectorEngine, connectorValidationService,
+            reliabilityMetricsService, automationReplayService);
+        InitializePhase8(whatsAppConnectorSandbox, whatsAppConnectorAnalytics, whatsAppDiagnosticsRepository);
+        InitializePhase9(reliabilityDashboardService, unifiedSelectorRepository);
+        InitializePhase95(manualValidationService);
+        InitializePhase96();
+        InitializePhase9A(ocrDiagnosticsService);
+        InitializePhase9C(certificationHarnessService);
+        InitializePhase9D(conversationIntelligenceWorkflow, conversationMemoryService, conversationReplyAnalyticsService);
+        InitializePhase9D2A(aiExecutionTraceService, replyGenerationService, gptService);
+        InitializePhase9D2(whatsAppMonitorService, whatsAppSendService, commitmentTracker, conversationTopicTracker, conversationStateService);
+        InitializePhase9D3(conversationCertificationService);
+        InitializePhase9E(whatsAppConversationPipeline, whatsAppConversationSession, whatsAppCaptureValidationService, whatsAppSendValidationService);
 
         _discoveryEngine.SnapshotUpdated += OnSnapshotUpdated;
         _eventEngine.EventDetected += OnEventDetected;
@@ -150,6 +218,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await InitializeAgentsAsync().ConfigureAwait(false);
             await InitializeCommunicationsAsync().ConfigureAwait(false);
             await InitializeApplicationIntelligenceAsync().ConfigureAwait(false);
+            await InitializePhase6Async().ConfigureAwait(false);
+            await InitializePhase7Async().ConfigureAwait(false);
+            await InitializePhase8Async().ConfigureAwait(false);
+            await InitializePhase9Async().ConfigureAwait(false);
 
             if (_discoveryEngine.CurrentSnapshot is not null)
                 OnSnapshotUpdated(this, _discoveryEngine.CurrentSnapshot);
@@ -165,106 +237,213 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnSnapshotUpdated(object? sender, WindowDiscoverySnapshot snapshot)
     {
-        _dispatcher.InvokeAsync(() => UpdateApplications(snapshot));
+        _ = _dispatcher.InvokeAsync(() => UpdateApplications(snapshot));
     }
 
     private void UpdateApplications(WindowDiscoverySnapshot snapshot)
     {
-        var groups = snapshot.Windows
+        var grouped = snapshot.Windows
             .GroupBy(w => w.ProcessName, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
                 var first = g.First();
                 return _presentationMapper.ToGroupViewModel(first.FriendlyName, first.ProcessName, g.ToList());
             })
-            .OrderBy(g => g.FriendlyName)
+            .OrderBy(g => g.FriendlyName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        Applications.Clear();
-        foreach (var group in groups)
-            Applications.Add(group);
+        var incomingByProcess = grouped.ToDictionary(g => g.ProcessName, StringComparer.OrdinalIgnoreCase);
+        var existingByProcess = Applications.ToDictionary(a => a.ProcessName, StringComparer.OrdinalIgnoreCase);
 
-        TotalWindowCount = snapshot.Windows.Count;
-        LastDiscoveryTime = snapshot.CapturedAtUtc.ToLocalTime().ToString("HH:mm:ss");
-        DiscoveryDuration = $"{snapshot.DiscoveryDuration.TotalMilliseconds:F0} ms";
-        StatusMessage = $"Monitoring {TotalWindowCount} windows across {Applications.Count} applications";
-
-        if (SelectedApplication is not null)
+        _suppressSelectionSideEffects = true;
+        try
         {
-            var updated = Applications.FirstOrDefault(a =>
-                string.Equals(a.ProcessName, SelectedApplication.ProcessName, StringComparison.OrdinalIgnoreCase));
-            if (updated is not null)
+            for (var i = Applications.Count - 1; i >= 0; i--)
             {
-                SelectedApplication = updated;
-                RefreshSelectedWindows();
+                if (!incomingByProcess.ContainsKey(Applications[i].ProcessName))
+                    Applications.RemoveAt(i);
             }
+
+            foreach (var incoming in grouped)
+            {
+                if (existingByProcess.TryGetValue(incoming.ProcessName, out var existing))
+                {
+                    existing.UpdatePresentation(incoming.FriendlyName, incoming.Icon);
+                    existing.SyncWindows(incoming.Windows.ToList());
+                    existing.NotifyActiveStateChanged();
+                }
+                else
+                {
+                    Applications.Add(incoming);
+                }
+            }
+
+            var ordered = grouped.Select(g => Applications.First(a =>
+                string.Equals(a.ProcessName, g.ProcessName, StringComparison.OrdinalIgnoreCase))).ToList();
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var currentIndex = Applications.IndexOf(ordered[i]);
+                if (currentIndex >= 0 && currentIndex != i)
+                {
+                    Applications.Move(currentIndex, i);
+                }
+            }
+
+            TotalWindowCount = snapshot.Windows.Count;
+            LastDiscoveryTime = snapshot.CapturedAtUtc.ToLocalTime().ToString("HH:mm:ss");
+            DiscoveryDuration = $"{snapshot.DiscoveryDuration.TotalMilliseconds:F0} ms";
+            StatusMessage = $"Monitoring {TotalWindowCount} windows across {Applications.Count} applications";
+
+            RestoreSelectionAfterSnapshot();
+        }
+        finally
+        {
+            _suppressSelectionSideEffects = false;
+        }
+
+        if (SelectedApplication is not null &&
+            DateTime.UtcNow - _lastBackgroundIntelRefresh > BackgroundIntelRefreshInterval)
+        {
+            _lastBackgroundIntelRefresh = DateTime.UtcNow;
+            _ = RunBackgroundIntelRefreshSafeAsync();
+        }
+    }
+
+    private void RestoreSelectionAfterSnapshot()
+    {
+        if (string.IsNullOrEmpty(_pinnedProcessName))
+            return;
+
+        var app = Applications.FirstOrDefault(a =>
+            string.Equals(a.ProcessName, _pinnedProcessName, StringComparison.OrdinalIgnoreCase));
+        if (app is null)
+            return;
+
+        if (!ReferenceEquals(SelectedApplication, app))
+            SelectedApplication = app;
+
+        SyncSelectedWindowsList(app);
+
+        if (_pinnedWindowHandle is long handle)
+        {
+            var window = SelectedApplicationWindows.FirstOrDefault(w => w.Handle == handle)
+                         ?? SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
+                         ?? SelectedApplicationWindows.FirstOrDefault();
+            if (window is not null && !ReferenceEquals(SelectedWindow, window))
+                SelectedWindow = window;
         }
     }
 
     partial void OnSelectedApplicationChanged(ApplicationGroupViewModel? value)
     {
-        RefreshSelectedWindows();
-        SelectedWindow = SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
-                         ?? SelectedApplicationWindows.FirstOrDefault();
+        _pinnedProcessName = value?.ProcessName;
+        if (_suppressSelectionSideEffects)
+            return;
+
+        if (value is null)
+        {
+            _pinnedWindowHandle = null;
+            SelectedApplicationWindows.Clear();
+            return;
+        }
+
+        SyncSelectedWindowsList(value);
+
+        var active = SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
+                     ?? SelectedApplicationWindows.FirstOrDefault();
+        if (active is not null && !ReferenceEquals(SelectedWindow, active))
+            SelectedWindow = active;
+
         _ = LoadProfileForSelectedAppAsync();
-        _ = RefreshApplicationIntelligenceAsync();
+        _ = RefreshApplicationIntelligenceDebouncedAsync(force: true);
     }
 
     partial void OnSelectedWindowChanged(WindowItemViewModel? value)
     {
+        _pinnedWindowHandle = value?.Handle;
+        if (_suppressSelectionSideEffects)
+            return;
+
         if (value is not null)
             _ = AnalyzeSelectedWindowAsync();
         else
         {
+            CancelWindowAnalysis();
             RootControl = null;
             ControlTree.Clear();
             IntelligenceStatus = "Select a window to analyze UI controls.";
         }
     }
 
-    private void RefreshSelectedWindows()
+    private void SyncSelectedWindowsList(ApplicationGroupViewModel app)
     {
-        SelectedApplicationWindows.Clear();
-        if (SelectedApplication is null)
-            return;
+        var existingHandles = SelectedApplicationWindows.Select(w => w.Handle).ToHashSet();
+        var incomingHandles = app.Windows.Select(w => w.Handle).ToHashSet();
 
-        foreach (var window in SelectedApplication.Windows)
-            SelectedApplicationWindows.Add(window);
+        for (var i = SelectedApplicationWindows.Count - 1; i >= 0; i--)
+        {
+            if (!incomingHandles.Contains(SelectedApplicationWindows[i].Handle))
+                SelectedApplicationWindows.RemoveAt(i);
+        }
+
+        foreach (var window in app.Windows)
+        {
+            if (!existingHandles.Contains(window.Handle))
+                SelectedApplicationWindows.Add(window);
+        }
+    }
+
+    private void CancelWindowAnalysis()
+    {
+        _analyzeCts?.Cancel();
+        _analyzeCts?.Dispose();
+        _analyzeCts = null;
     }
 
     [RelayCommand]
     private async Task AnalyzeSelectedWindowAsync()
     {
-        if (SelectedWindow is null || IsAnalyzing)
+        if (SelectedWindow is null)
             return;
+
+        var targetHandle = SelectedWindow.Handle;
+        var windowInfo = new WindowInfo
+        {
+            Handle = SelectedWindow.Handle,
+            Title = SelectedWindow.Title,
+            ProcessName = SelectedWindow.ProcessName,
+            FriendlyName = SelectedWindow.FriendlyName,
+            ProcessId = SelectedWindow.ProcessId,
+            ExecutablePath = SelectedWindow.ExecutablePath,
+            MemoryBytes = SelectedWindow.MemoryBytes,
+            CpuPercent = SelectedWindow.CpuPercent,
+            StartTimeUtc = SelectedWindow.StartTimeUtc,
+            WindowState = SelectedWindow.WindowState,
+            IsActive = SelectedWindow.IsActive
+        };
+
+        CancelWindowAnalysis();
+        _analyzeCts = new CancellationTokenSource();
+        _analyzeTargetHandle = targetHandle;
+        var token = _analyzeCts.Token;
 
         await _dispatcher.InvokeAsync(() =>
         {
             IsAnalyzing = true;
-            IntelligenceStatus = "Analyzing UI controls (read-only)...";
+            IntelligenceStatus = "Analyzing UI controls...";
         });
 
         try
         {
-            var windowInfo = new WindowInfo
-            {
-                Handle = SelectedWindow.Handle,
-                Title = SelectedWindow.Title,
-                ProcessName = SelectedWindow.ProcessName,
-                FriendlyName = SelectedWindow.FriendlyName,
-                ProcessId = SelectedWindow.ProcessId,
-                ExecutablePath = SelectedWindow.ExecutablePath,
-                MemoryBytes = SelectedWindow.MemoryBytes,
-                CpuPercent = SelectedWindow.CpuPercent,
-                StartTimeUtc = SelectedWindow.StartTimeUtc,
-                WindowState = SelectedWindow.WindowState,
-                IsActive = SelectedWindow.IsActive
-            };
-
-            var result = await _intelligenceEngine.AnalyzeWindowAsync(windowInfo).ConfigureAwait(false);
+            var result = await _intelligenceEngine.AnalyzeWindowAsync(windowInfo, token).ConfigureAwait(false);
+            if (token.IsCancellationRequested || _analyzeTargetHandle != targetHandle)
+                return;
 
             await _dispatcher.InvokeAsync(() =>
             {
+                if (SelectedWindow?.Handle != targetHandle)
+                    return;
+
                 if (!result.IsSuccess)
                 {
                     RootControl = null;
@@ -281,17 +460,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 if (RootControl is not null)
                     ControlTree.Add(RootControl);
 
-                IntelligenceStatus = $"Analyzed in {result.AnalysisDuration.TotalMilliseconds:F0} ms — read-only mode";
+                IntelligenceStatus = SelectedWindow?.ProcessName.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase) == true
+                    ? $"Analyzed in {result.AnalysisDuration.TotalMilliseconds:F0} ms — use Connectors tab for read/write (approval required)"
+                    : $"Analyzed in {result.AnalysisDuration.TotalMilliseconds:F0} ms — control tree ready";
             });
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer selection.
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "UI analysis failed");
-            await _dispatcher.InvokeAsync(() => IntelligenceStatus = $"Analysis error: {ex.Message}");
+            if (!token.IsCancellationRequested)
+                await _dispatcher.InvokeAsync(() => IntelligenceStatus = $"Analysis error: {ex.Message}");
         }
         finally
         {
-            await _dispatcher.InvokeAsync(() => IsAnalyzing = false);
+            if (_analyzeTargetHandle == targetHandle)
+                await _dispatcher.InvokeAsync(() => IsAnalyzing = false);
         }
     }
 
@@ -329,6 +516,60 @@ public partial class MainViewModel : ObservableObject, IDisposable
             while (Events.Count > 500)
                 Events.RemoveAt(Events.Count - 1);
         });
+
+        if (IsWhatsAppActivityEvent(evt))
+            _ = HandleWhatsAppActivityAsync();
+    }
+
+    private static bool IsWhatsAppActivityEvent(Domain.Entities.EventEntity evt) =>
+        evt.ProcessName.Contains("whatsapp", StringComparison.OrdinalIgnoreCase) &&
+        (evt.EventType == EventTypeKind.WindowTitleChanged ||
+         evt.EventType == EventTypeKind.WindowActivated);
+
+    private async Task HandleWhatsAppActivityAsync()
+    {
+        try
+        {
+            await RunBackgroundIntelRefreshSafeAsync().ConfigureAwait(false);
+            await RefreshCommunicationMessagesAsync().ConfigureAwait(false);
+
+            var context = await _communicationManager.ExtractContextForProcessAsync("WhatsApp").ConfigureAwait(false);
+            if (context is null)
+                return;
+
+            var preview = context.Properties.TryGetValue("lastMessagePreview", out var p) ? p : string.Empty;
+            var shouldNotify = context.UnreadCount > _lastWhatsAppUnreadNotified ||
+                               (!string.IsNullOrWhiteSpace(preview) &&
+                                !preview.Equals(_lastWhatsAppMessagePreview, StringComparison.Ordinal));
+
+            if (!shouldNotify)
+                return;
+
+            _lastWhatsAppUnreadNotified = Math.Max(_lastWhatsAppUnreadNotified, context.UnreadCount);
+            if (!string.IsNullOrWhiteSpace(preview))
+                _lastWhatsAppMessagePreview = preview;
+
+            var message = context.UnreadCount > 0
+                ? $"{context.UnreadCount} unread in {context.ConversationTitle}"
+                : !string.IsNullOrWhiteSpace(preview)
+                    ? $"{context.ConversationTitle}: {preview}"
+                    : $"Activity in {context.ConversationTitle}";
+
+            await _dispatcher.InvokeAsync(() =>
+            {
+                new ToastContentBuilder()
+                    .AddText("WhatsApp")
+                    .AddText(message)
+                    .Show(toast => toast.ExpirationTime = DateTimeOffset.Now.AddMinutes(10));
+
+                ActiveCommunicationContext = context.Summary;
+                CommunicationsStatus = $"WhatsApp update at {DateTime.Now:HH:mm:ss}.";
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "WhatsApp activity notification failed");
+        }
     }
 
     public void Dispose()
@@ -338,6 +579,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _ruleEngine.RuleExecuted -= OnRuleExecuted;
         _notificationEngine.NotificationReceived -= OnNotificationReceived;
         _logRefreshTimer.Stop();
+        CancelWindowAnalysis();
         _logRefreshLock.Dispose();
+        _appIntelRefreshLock.Dispose();
     }
 }

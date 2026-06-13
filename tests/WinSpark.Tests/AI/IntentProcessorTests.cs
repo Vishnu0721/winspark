@@ -50,7 +50,8 @@ public sealed class IntentProcessorTests : IAsyncLifetime
             gateway.Object,
             safety,
             new IntentHistoryRepository(_factory),
-            new Mock<IDesktopContextEngine>().Object);
+            new Mock<IDesktopContextEngine>().Object,
+            new SettingsRepository(_factory));
 
         var result = await processor.ProcessIntentAsync("When I open Excel, open File Explorer and load my reports folder.");
 

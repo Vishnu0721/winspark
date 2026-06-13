@@ -8,6 +8,7 @@ public sealed class AutomationActionResult
     public AuditResultKind Result { get; init; }
     public string Message { get; init; } = string.Empty;
     public string? ErrorMessage { get; init; }
+    public IReadOnlyDictionary<string, string> Metadata { get; init; } = new Dictionary<string, string>();
 
     public static AutomationActionResult Succeeded(string message = "") => new()
     {

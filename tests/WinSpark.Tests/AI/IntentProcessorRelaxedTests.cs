@@ -36,7 +36,7 @@ public sealed class IntentProcessorRelaxedTests : IAsyncLifetime
         var safety = new AISafetyLayer(new SettingsRepository(_factory), new LogRepository(_factory), NullLogger<AISafetyLayer>.Instance);
         await safety.InitializeAsync();
 
-        _processor = new IntentProcessor(gateway.Object, safety, new IntentHistoryRepository(_factory), new Mock<IDesktopContextEngine>().Object);
+        _processor = new IntentProcessor(gateway.Object, safety, new IntentHistoryRepository(_factory), new Mock<IDesktopContextEngine>().Object, new SettingsRepository(_factory));
     }
 
     public Task DisposeAsync()

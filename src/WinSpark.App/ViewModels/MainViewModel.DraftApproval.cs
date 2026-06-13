@@ -1,5 +1,7 @@
 using System.Text.Json;
+using WinSpark.Domain.Entities;
 using WinSpark.Domain.Interfaces.AI;
+using WinSpark.Domain.Interfaces.Automation;
 using WinSpark.Domain.Models.AI;
 using WinSpark.Domain.Models.Automation;
 using WinSpark.Infrastructure.Automation;
@@ -25,36 +27,56 @@ public partial class MainViewModel
         var rule = DraftAutomationRuleConverter.ToRuleDefinition(draft, enabled: true);
         var ruleId = await _ruleEngine.SaveRuleAsync(rule, cancellationToken).ConfigureAwait(false);
 
+        await _timelineService.RecordAsync(
+            AutomationTimelineStage.Approved,
+            $"User approved draft '{draft.Name}'",
+            ruleId: ruleId,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
         await safetyService.LogAuditAsync(auditEventType, $"User approved draft '{draft.Name}' — rule {ruleId} created and enabled", cancellationToken)
             .ConfigureAwait(false);
+
+        await _feedbackService.RecordRuleAcceptedAsync(ruleId, draft.Name, cancellationToken).ConfigureAwait(false);
 
         var executionContext = new AutomationContext
         {
             Source = $"Approval:{sourceLabel}"
         };
 
-        var summary = await _ruleEngine.ExecuteRuleByIdAsync(ruleId, executionContext, cancellationToken).ConfigureAwait(false);
-        var executed = summary is not null;
-        var success = summary?.Success == true;
+        var execution = await _automationExecutionService.ExecuteApprovedRuleAsync(
+            ruleId,
+            draft.Name,
+            $"Approval:{sourceLabel}",
+            executionContext,
+            cancellationToken).ConfigureAwait(false);
+
+        await _feedbackService.RecordAutomationOutcomeAsync(
+            execution.ExecutionId,
+            execution.Status == AutomationExecutionStatus.Completed,
+            execution.VerificationResult ?? execution.Error ?? execution.Status,
+            cancellationToken).ConfigureAwait(false);
 
         await safetyService.LogAuditAsync("automation.verified",
-            $"Rule {ruleId} ('{draft.Name}') execution verified: success={success}, actions={summary?.ActionResults.Count ?? 0}",
+            $"Rule {ruleId} ('{draft.Name}') execution verified: status={execution.VerificationStatus}, execution={execution.Status}",
             cancellationToken).ConfigureAwait(false);
 
         await RefreshRulesAsync().ConfigureAwait(false);
         await RefreshAuditTrailAsync().ConfigureAwait(false);
+        await RefreshAutomationExecutionsAsync().ConfigureAwait(false);
+        await RefreshAutomationTimelineAsync().ConfigureAwait(false);
 
+        var success = execution.Status == AutomationExecutionStatus.Completed;
         return new ApprovalExecutionResult
         {
             Success = success,
             RuleId = ruleId,
             RuleName = draft.Name,
-            Executed = executed,
-            ExecutionMessage = summary is null
-                ? "Rule saved but execution returned no summary."
-                : success
-                    ? $"Rule executed successfully ({summary.ActionResults.Count} action(s))."
-                    : $"Rule executed with failures: {string.Join("; ", summary.ActionResults.Where(r => !r.Success).Select(r => r.ErrorMessage ?? r.Message))}"
+            ExecutionId = execution.ExecutionId,
+            Executed = true,
+            VerificationStatus = execution.VerificationStatus,
+            ExecutionMessage = success
+                ? $"Rule executed and {execution.VerificationStatus.ToLowerInvariant()}: {execution.VerificationResult}"
+                : $"Rule execution {execution.Status}: {execution.Error ?? execution.VerificationResult}"
         };
     }
 
@@ -82,7 +104,9 @@ public sealed class ApprovalExecutionResult
     public bool Success { get; init; }
     public long RuleId { get; init; }
     public string RuleName { get; init; } = string.Empty;
+    public string ExecutionId { get; init; } = string.Empty;
     public bool Executed { get; init; }
+    public string VerificationStatus { get; init; } = AutomationVerificationStatus.Unknown;
     public string ExecutionMessage { get; init; } = string.Empty;
 
     public static ApprovalExecutionResult Failed(string message) => new()

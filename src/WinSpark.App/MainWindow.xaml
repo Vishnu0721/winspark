@@ -13,6 +13,7 @@
         <converters:NullToVisibilityConverter x:Key="NullToVisibility"/>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:InverseBoolConverter x:Key="InverseBool"/>
+        <converters:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility"/>
     </Window.Resources>
 
     <Grid>
@@ -153,7 +154,7 @@
                                 <StackPanel>
                                     <TextBlock Text="CONTEXT" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                                     <TextBlock Text="{Binding SelectedAppContext}" TextWrapping="Wrap"/>
-                                    <TextBlock Text="{Binding SelectedAppUrl, StringFormat=URL: {0}}" Margin="0,6,0,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"/>
+                                    <TextBlock Text="{Binding SelectedAppContextDetail}" Margin="0,6,0,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
@@ -161,6 +162,11 @@
                                 <StackPanel>
                                     <TextBlock Text="INSIGHTS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                                     <TextBlock Text="{Binding SelectedAppInsights}" TextWrapping="Wrap"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <TextBlock Text="{Binding SelectedAppApplicationType, StringFormat=Type: {0}}" Margin="0,0,16,0" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding SelectedAppBusinessPurpose, StringFormat=Purpose: {0}}" Margin="0,0,16,0" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding SelectedAppIntelligenceConfidence, StringFormat=Confidence: {0:P0}}" FontSize="11" Foreground="{StaticResource PrimaryBrush}"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
@@ -169,8 +175,11 @@
                                 <StackPanel>
                                     <TextBlock Text="WHATSAPP PRIVACY" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                                     <TextBlock Text="{Binding WhatsappPrivacyNotice}" TextWrapping="Wrap" Foreground="#B45309" Margin="0,0,0,8"/>
-                                    <CheckBox Content="Enable Deep Context Access (reads UI control values — not message sending)" IsChecked="{Binding WhatsappDeepContextEnabled}" Margin="0,0,0,8"/>
-                                    <Button Content="Save Privacy Setting" Command="{Binding SaveWhatsAppPrivacySettingsCommand}" HorizontalAlignment="Left"/>
+                                    <CheckBox Content="Enable Deep Context Access (reads UI control values — not message sending)" IsChecked="{Binding WhatsappDeepContextEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <Button Content="Save Privacy Setting" Command="{Binding SaveWhatsAppPrivacySettingsCommand}" Margin="0,0,12,0"/>
+                                        <TextBlock Text="{Binding WhatsAppPrivacyStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
@@ -343,7 +352,7 @@
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <TextBlock Text="UI Automation Controls (Read-Only)"
+                        <TextBlock Text="UI Automation Controls"
                                    Style="{StaticResource PanelHeaderStyle}"/>
 
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
@@ -359,6 +368,9 @@
 
                         <TreeView Grid.Row="2"
                                   ItemsSource="{Binding ControlTree}"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling"
+                                  ScrollViewer.CanContentScroll="True"
                                   Visibility="{Binding RootControl, Converter={StaticResource NullToVisibility}}">
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
@@ -687,11 +699,18 @@
                                 <StackPanel>
                                     <CheckBox Content="Require confirmation for dangerous actions"
                                               IsChecked="{Binding RequireDangerousConfirmation}" Margin="0,0,0,12"/>
-                                    <TextBlock Text="Action Allowlist (dangerous actions bypass confirmation when checked)" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Action Allowlist (check actions to skip confirmation, then click Save Safety Settings)" FontWeight="SemiBold" Margin="0,0,0,8"/>
                                     <TextBox Text="{Binding AllowlistSearch, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
                                     <DataGrid ItemsSource="{Binding SafetyAllowlistItems}" AutoGenerateColumns="False" MaxHeight="240">
                                         <DataGrid.Columns>
-                                            <DataGridCheckBoxColumn Header="Allow" Binding="{Binding IsAllowlisted, Mode=TwoWay}" Width="60"/>
+                                            <DataGridTemplateColumn Header="Allow" Width="60">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox IsChecked="{Binding IsAllowlisted, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                             <DataGridTextColumn Header="Action" Binding="{Binding DisplayName}" Width="*"/>
                                             <DataGridTextColumn Header="Level" Binding="{Binding Level}" Width="100"/>
                                         </DataGrid.Columns>
@@ -740,6 +759,8 @@
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                                         <TextBlock Text="Max Tokens:" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                         <TextBox Text="{Binding AiMaxTokens, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="0,0,16,0"/>
+                                        <TextBlock Text="Temperature:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox Text="{Binding AiTemperature, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="0,0,16,0"/>
                                         <TextBlock Text="Rate Limit/min:" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                         <TextBox Text="{Binding AiRateLimitPerMinute, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
                                     </StackPanel>
@@ -766,7 +787,28 @@
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
                                 <StackPanel>
                                     <TextBlock Text="{Binding AiContextSummary}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                                    <Button Content="Capture Context Snapshot" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshAiContextCommand}" HorizontalAlignment="Left"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Capture Context Snapshot" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshAiContextCommand}" Margin="0,0,12,0"/>
+                                        <Button Content="Analyze Active App (AI)" Command="{Binding AnalyzeDesktopContextCommand}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Workflow Detection" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Button Content="Analyze Workflows" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AnalyzeWorkflowsCommand}" Margin="0,0,12,0"/>
+                                        <Button Content="Refresh Stored" Command="{Binding RefreshAiWorkflowInsightsCommand}"/>
+                                    </StackPanel>
+                                    <DataGrid ItemsSource="{Binding AiWorkflowInsights}" AutoGenerateColumns="False" MaxHeight="160">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Workflow" Binding="{Binding Name}" Width="140"/>
+                                            <DataGridTextColumn Header="Steps" Binding="{Binding Steps}" Width="*"/>
+                                            <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                            <DataGridTextColumn Header="Count" Binding="{Binding Occurrences}" Width="50"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
                                 </StackPanel>
                             </Border>
 
@@ -776,14 +818,42 @@
                                     <TextBox Text="{Binding NaturalLanguageInput, UpdateSourceTrigger=PropertyChanged}" Height="60" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,8"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                         <Button Content="Generate Draft Rule" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ProcessNaturalLanguageIntentCommand}" Margin="0,0,12,0"/>
-                                        <Button Content="Approve Draft (Required)" Command="{Binding ApproveDraftRuleCommand}"/>
+                                        <Button Content="Generate Action Plan" Command="{Binding GenerateActionPlanCommand}" Margin="0,0,12,0"/>
+                                        <Button Content="Approve Draft (Required)" Command="{Binding ApproveDraftRuleCommand}" Margin="0,0,12,0"/>
+                                        <Button Content="Reject Draft" Command="{Binding RejectDraftRuleCommand}"/>
                                     </StackPanel>
-                                    <TextBlock Text="{Binding IntentResult}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <TextBlock Text="{Binding ActionPlanStatus}" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4"/>
+                                    <TextBox Text="{Binding ActionPlanPreview}" IsReadOnly="True" Height="80" TextWrapping="Wrap" FontFamily="Consolas" Margin="0,0,0,8"
+                                             Visibility="{Binding ActionPlanPreview, Converter={StaticResource NullToVisibility}}"/>
+                                    <TextBlock Text="{Binding IntentResult}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding IntentAiReasoning, StringFormat=AI Reasoning: {0}}" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,8"
+                                               Visibility="{Binding IntentAiReasoning, Converter={StaticResource NullToVisibility}}"/>
                                     <TextBox Text="{Binding DraftRulePreview}" IsReadOnly="True" Height="120" TextWrapping="Wrap" FontFamily="Consolas"/>
                                 </StackPanel>
                             </Border>
 
-                            <TextBlock Text="Recommendations" Style="{StaticResource PanelHeaderStyle}"/>
+                            <TextBlock Text="Recommended Automations (GPT)" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <Button Content="Generate AI Recommendations" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding GenerateAiAutomationRecommendationsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DataGrid ItemsSource="{Binding AiAutomationRecommendations}" AutoGenerateColumns="False" MaxHeight="180">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                            <DataGridTextColumn Header="Explanation" Binding="{Binding Explanation}" Width="200"/>
+                                            <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                            <DataGridTemplateColumn Header="Action" Width="100">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="Create Rule" Command="{Binding DataContext.CreateRuleFromAiRecommendationCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Heuristic Recommendations" Style="{StaticResource PanelHeaderStyle}"/>
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
                                 <StackPanel>
                                     <Button Content="Refresh Recommendations" Command="{Binding RefreshAiRecommendationsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
@@ -945,14 +1015,17 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
                         <StackPanel>
                             <TextBlock Text="Communication Intelligence Agents" Style="{StaticResource PanelHeaderStyle}"/>
-                            <TextBlock Text="All responses and automations are draft-only. No messages are sent automatically." Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,12"/>
+                            <TextBlock Text="Automations require approval. Connector insert/send is available for WhatsApp after approval (Connectors tab)." Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,12"/>
 
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16" Background="#FFFBEB">
                                 <StackPanel>
                                     <TextBlock Text="WhatsApp Privacy Control" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                     <TextBlock Text="{Binding WhatsappPrivacyNotice}" TextWrapping="Wrap" Foreground="#92400E" Margin="0,0,0,8"/>
-                                    <CheckBox Content="Enable Deep Context Access" IsChecked="{Binding WhatsappDeepContextEnabled}" Margin="0,0,0,8"/>
-                                    <Button Content="Save Privacy Setting" Command="{Binding SaveWhatsAppPrivacySettingsCommand}" HorizontalAlignment="Left"/>
+                                    <CheckBox Content="Enable Deep Context Access" IsChecked="{Binding WhatsappDeepContextEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Save Privacy Setting" Command="{Binding SaveWhatsAppPrivacySettingsCommand}" Margin="0,0,12,0"/>
+                                        <TextBlock Text="{Binding WhatsAppPrivacyStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
@@ -964,6 +1037,139 @@
                             <TextBlock Text="Active Context" Style="{StaticResource PanelHeaderStyle}"/>
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16">
                                 <TextBlock Text="{Binding ActiveCommunicationContext}" TextWrapping="Wrap"/>
+                            </Border>
+
+                            <TextBlock Text="WhatsApp Draft Reply (Human-in-the-Loop)" Style="{StaticResource PanelHeaderStyle}"/>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16" Background="#F0FDF4">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding WhatsAppIntelligenceStatus}" TextWrapping="Wrap" Foreground="#166534" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding WhatsAppExtractionStatus}" TextWrapping="Wrap" Foreground="#1E40AF" FontSize="11" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding WhatsAppAnalyzePipelineSummary}" TextWrapping="Wrap" Foreground="#166534" FontWeight="SemiBold" FontSize="11" Margin="0,0,0,4"
+                                               Visibility="{Binding WhatsAppAnalyzePipelineSummary, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+                                    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" Padding="8" Margin="0,0,0,6"
+                                            Visibility="{Binding WhatsAppAnalyzePipelineTrace, Converter={StaticResource StringNotEmptyToVisibility}}">
+                                        <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
+                                            <TextBlock Text="{Binding WhatsAppAnalyzePipelineTrace}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10"/>
+                                        </ScrollViewer>
+                                    </Border>
+                                    <TextBlock Text="{Binding WhatsAppSessionSummary}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,8"/>
+                                    <TextBlock Text="{Binding WhatsAppCaptureFailureReason, StringFormat=Capture failure: {0}}" Foreground="#B91C1C" FontSize="11" Margin="0,0,0,4"
+                                               Visibility="{Binding WhatsAppCaptureFailureReason, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+                                    <TextBlock Text="{Binding WhatsAppSendFailureReason, StringFormat=Send failure: {0}}" Foreground="#B91C1C" FontSize="11" Margin="0,0,0,8"
+                                               Visibility="{Binding WhatsAppSendFailureReason, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <Button Content="Analyze Conversation" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AnalyzeWhatsAppConversationCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Insert Draft" Command="{Binding InsertWhatsAppDraftReplyCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Approve &amp; Send" Command="{Binding ApproveAndSendWhatsAppReplyCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Edit Reply" Command="{Binding EditWhatsAppDraftReplyCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Reject" Command="{Binding RejectWhatsAppDraftReplyCommand}"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                        <Button Content="GPT PIPELINE TEST" Command="{Binding RunGptPipelineTestCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Validate Capture" Command="{Binding ValidateMessageCaptureCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Validate Send" Command="{Binding ValidateSendPipelineCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Analyze → Reply → Send" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RunWhatsAppEndToEndTestCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Open Capture Folder" Command="{Binding OpenCaptureFolderCommand}" Margin="0,0,8,0"/>
+                                        <CheckBox Content="Show diagnostics" IsChecked="{Binding ShowWhatsAppDiagnostics, Mode=TwoWay}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding WhatsAppEndToEndStatus}" Foreground="#1E40AF" FontWeight="SemiBold" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"
+                                               Visibility="{Binding WhatsAppEndToEndStatus, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+
+                                    <TextBlock Text="Latest Message" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding WhatsAppLatestMessagePreview}" TextWrapping="Wrap" MaxHeight="64" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Suggested Reply (editable)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBox Text="{Binding WhatsAppDraftReplyText, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding WhatsAppDraftReplyIsReadOnly}" Height="72" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,12"/>
+
+                                    <TextBlock Text="Conversation Health" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding WhatsAppConversationHealth}" Foreground="#166534" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding WhatsAppActiveTopic, StringFormat=Active topic: {0}}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Conversation Analysis" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding WhatsAppConversationAnalysis}" TextWrapping="Wrap" FontSize="11" MaxHeight="120" Margin="0,0,0,12"/>
+
+                                    <TextBlock Text="Extracted Actions" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <DataGrid ItemsSource="{Binding WhatsAppExtractedActions}" AutoGenerateColumns="False" MaxHeight="80" Margin="0,0,0,8">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Task" Binding="{Binding Task}" Width="*"/>
+                                            <DataGridTextColumn Header="Deadline" Binding="{Binding Deadline}" Width="100"/>
+                                            <DataGridTextColumn Header="Type" Binding="{Binding ActionType}" Width="80"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBlock Text="Follow-Up Suggestions" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <DataGrid ItemsSource="{Binding WhatsAppFollowUpSuggestions}" AutoGenerateColumns="False" MaxHeight="80" Margin="0,0,0,8">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Type" Binding="{Binding SuggestionType}" Width="80"/>
+                                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                            <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="200"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBlock Text="Automation Suggestions" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <DataGrid ItemsSource="{Binding WhatsAppAutomationSuggestions}" AutoGenerateColumns="False" MaxHeight="80" Margin="0,0,0,8">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                            <DataGridTextColumn Header="Trigger" Binding="{Binding TriggerHint}" Width="150"/>
+                                            <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P0}}" Width="80"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+
+                                    <Expander Header="Technical Diagnostics" IsExpanded="{Binding ShowWhatsAppDiagnostics, Mode=TwoWay}" Margin="0,8,0,0">
+                                        <StackPanel Margin="0,8,0,0">
+                                            <TextBlock Text="{Binding WhatsAppEndToEndStatus}" Foreground="#1E40AF" FontSize="11" Margin="0,0,0,8"
+                                                       Visibility="{Binding WhatsAppEndToEndStatus, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+                                            <Border Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1" Padding="8" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Text="Send Pipeline Trace" FontWeight="SemiBold" FontSize="11" Margin="0,0,0,4"/>
+                                                    <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
+                                                        <TextBlock Text="{Binding WhatsAppSendTraceText}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10"/>
+                                                    </ScrollViewer>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Background="#F0F9FF" BorderBrush="#BAE6FD" BorderThickness="1" Padding="8" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Text="Conversation Capture (OCR + Parser)" FontWeight="SemiBold" FontSize="11" Margin="0,0,0,4"/>
+                                                    <TextBlock Text="{Binding WhatsAppCaptureImagePath, StringFormat=Capture image: {0}}" Foreground="#64748B" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                                    <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                                        <TextBlock Text="{Binding WhatsAppCaptureDebug}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10"/>
+                                                    </ScrollViewer>
+                                                </StackPanel>
+                                            </Border>
+                                            <TextBlock Text="AI Diagnostics" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{Binding WhatsAppGptExecutionProof}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" FontWeight="SemiBold" Foreground="#1E40AF" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{Binding WhatsAppAiDiagnosticsSummary}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{Binding WhatsAppContextValidationSummary}" Foreground="#92400E" FontSize="10" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{Binding WhatsAppReplyDecisionReason}" TextWrapping="Wrap" FontSize="10" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{Binding WhatsAppAiFailureReason, StringFormat=Failure: {0}}" Foreground="#B91C1C" FontSize="10" Margin="0,0,0,4"
+                                                       Visibility="{Binding WhatsAppAiFailureReason, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Button Content="View Prompt" Command="{Binding ViewPromptDiagnosticsCommand}" Margin="0,0,8,0"/>
+                                                <Button Content="View Raw Response" Command="{Binding ViewRawResponseDiagnosticsCommand}" Margin="0,0,8,0"/>
+                                                <Button Content="View AI Context" Command="{Binding ViewWhatsAppAiContextCommand}" Margin="0,0,8,0"/>
+                                                <Button Content="Copy Diagnostics" Command="{Binding CopyAiDiagnosticsCommand}" Margin="0,0,8,0"/>
+                                                <Button Content="Run GPT Validation" Command="{Binding RunGptValidationCommand}" Margin="0,0,8,0"/>
+                                                <Button Content="Generate Test Reply" Command="{Binding GenerateTestReplyCommand}"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding WhatsAppGptHealthStatus}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" Padding="8" Margin="0,0,0,8"
+                                                    Visibility="{Binding ShowWhatsAppPromptDiagnostics, Converter={StaticResource BoolToVisibility}}">
+                                                <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
+                                                    <TextBox Text="{Binding WhatsAppPromptDiagnosticsText}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" BorderThickness="0" Background="Transparent"/>
+                                                </ScrollViewer>
+                                            </Border>
+                                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" Padding="8" Margin="0,0,0,8"
+                                                    Visibility="{Binding ShowWhatsAppRawResponse, Converter={StaticResource BoolToVisibility}}">
+                                                <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
+                                                    <TextBox Text="{Binding WhatsAppRawResponseText}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" BorderThickness="0" Background="Transparent"/>
+                                                </ScrollViewer>
+                                            </Border>
+                                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" Padding="8"
+                                                    Visibility="{Binding ShowWhatsAppAiContext, Converter={StaticResource BoolToVisibility}}">
+                                                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                                    <TextBox Text="{Binding WhatsAppAiContextPreview}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" BorderThickness="0" Background="Transparent"/>
+                                                </ScrollViewer>
+                                            </Border>
+                                        </StackPanel>
+                                    </Expander>
+                                </StackPanel>
                             </Border>
 
                             <TextBlock Text="Communication Agents" Style="{StaticResource PanelHeaderStyle}"/>
@@ -1103,6 +1309,274 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+                </TabItem>
+
+                <!-- Connectors -->
+                <TabItem Header="Connectors">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="20">
+                        <StackPanel>
+                            <TextBlock Text="Reliability" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Refresh Reliability" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshReliabilityDashboardCommand}" Margin="0,0,12,0"/>
+                                <TextBlock Text="{Binding ReliabilityHealthSummary}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                            <TextBlock Text="OCR Failure Causes" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <DataGrid ItemsSource="{Binding OcrFailureCauses}" AutoGenerateColumns="False" MaxHeight="80" Margin="0,0,0,8">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Cause" Binding="{Binding Reason}" Width="*"/>
+                                    <DataGridTextColumn Header="%" Binding="{Binding Percentage, StringFormat={}{0:F0}}" Width="50"/>
+                                    <DataGridTextColumn Header="Count" Binding="{Binding Count}" Width="50"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="Top Failure Clusters" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <DataGrid ItemsSource="{Binding FailureClusters}" AutoGenerateColumns="False" MaxHeight="80" Margin="0,0,0,8">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Cluster" Binding="{Binding Reason}" Width="*"/>
+                                    <DataGridTextColumn Header="%" Binding="{Binding Percentage, StringFormat={}{0:F0}}" Width="50"/>
+                                    <DataGridTextColumn Header="Count" Binding="{Binding Count}" Width="50"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <DataGrid ItemsSource="{Binding TopFailureReasons}" AutoGenerateColumns="False" MaxHeight="100" Margin="0,0,0,16">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Top Failure Reasons" Binding="{Binding Display}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <TextBlock Text="Connector Health" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Refresh Health" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshConnectorStatusesCommand}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding ConnectorStatusMessage}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding ConnectorStatuses}" AutoGenerateColumns="False" MaxHeight="160" Margin="0,0,0,16">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Connector" Binding="{Binding DisplayName}" Width="100"/>
+                                    <DataGridTextColumn Header="Status" Binding="{Binding StatusDisplay}" Width="90"/>
+                                    <DataGridTextColumn Header="Capabilities" Binding="{Binding CapabilitiesDisplay}" Width="180"/>
+                                    <DataGridTextColumn Header="Summary" Binding="{Binding Summary}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <TextBlock Text="Validation Dashboard" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Margin="0,0,0,8">
+                                <CheckBox Content="User-approved send validation (disabled by default — sends real message)" IsChecked="{Binding WhatsAppUserApprovedSendEnabled}" Margin="0,0,0,4"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <TextBlock Text="Test message:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox Width="280" Text="{Binding WhatsAppUserApprovedTestMessage, UpdateSourceTrigger=PropertyChanged}" ToolTip="Required when user-approved send is enabled"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Run WhatsApp Harness" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RunWhatsAppValidationHarnessCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Production Harness (20)" Command="{Binding RunProductionHarnessCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Run Certification (100)" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RunCertificationCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Refresh" Command="{Binding RefreshValidationDashboardCommand}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding ValidationDashboardStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding ValidationSummaries}" AutoGenerateColumns="False" MaxHeight="120" Margin="0,0,0,8">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Connector" Binding="{Binding DisplayName}" Width="100"/>
+                                    <DataGridTextColumn Header="Proven Rate" Binding="{Binding SuccessRateDisplay}" Width="90"/>
+                                    <DataGridTextColumn Header="Steps" Binding="{Binding TotalRuns}" Width="60"/>
+                                    <DataGridTextColumn Header="Unproven" Binding="{Binding FailedRuns}" Width="70"/>
+                                    <DataGridTextColumn Header="Avg ms" Binding="{Binding AverageExecutionTimeMs, StringFormat=F0}" Width="70"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="Last Harness Run (evidence-backed)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <DataGrid ItemsSource="{Binding HarnessSteps}" AutoGenerateColumns="False" MaxHeight="220" Margin="0,0,0,8">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Step" Binding="{Binding TestName}" Width="130"/>
+                                    <DataGridTextColumn Header="Status" Binding="{Binding StatusDisplay}" Width="70"/>
+                                    <DataGridTextColumn Header="Evidence" Binding="{Binding EvidenceSummary}" Width="*"/>
+                                    <DataGridTextColumn Header="ms" Binding="{Binding DurationDisplay}" Width="50"/>
+                                    <DataGridTextColumn Header="Strategy" Binding="{Binding StrategyUsed}" Width="100"/>
+                                    <DataGridTextColumn Header="Selector" Binding="{Binding SelectorUsed}" Width="90"/>
+                                    <DataGridTextColumn Header="Failure" Binding="{Binding FailureReason}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <TextBlock Text="Manual Validation Checklist" Style="{StaticResource PanelHeaderStyle}"/>
+                            <TextBlock Text="After harness run, confirm what actually happened in WhatsApp:" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                            <CheckBox Content="Message Read" IsChecked="{Binding ManualMessageRead}" Margin="0,0,0,2"/>
+                            <CheckBox Content="Input Found" IsChecked="{Binding ManualInputFound}" Margin="0,0,0,2"/>
+                            <CheckBox Content="Text Inserted" IsChecked="{Binding ManualTextInserted}" Margin="0,0,0,2"/>
+                            <CheckBox Content="Message Sent" IsChecked="{Binding ManualMessageSent}" Margin="0,0,0,2"/>
+                            <CheckBox Content="Verification Passed" IsChecked="{Binding ManualVerificationPassed}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <Button Content="Submit Manual Validation" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SubmitManualValidationCommand}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding ManualValidationStatus}" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding ManualValidationDiscrepancies}" Margin="0,0,0,16">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" Foreground="#C62828" FontSize="11" Margin="0,0,0,2"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="{Binding WhatsAppAnalyticsSummary}" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,12"/>
+
+                            <TextBlock Text="Connector Sandbox (WhatsApp)" Style="{StaticResource PanelHeaderStyle}"/>
+                            <TextBlock Text="Manual Verification Assist" FontWeight="SemiBold" Margin="0,8,0,4"/>
+                            <TextBlock Text="{Binding PendingVerificationMessage, StringFormat=Expected: {0}}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                            <TextBlock Text="{Binding PendingVerificationChat, StringFormat=Chat: {0}}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                            <TextBlock Text="{Binding PendingVerificationSendTime, StringFormat=Send time: {0}}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Confirm Visible" Command="{Binding ConfirmVerificationVisibleCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Reject Verification" Command="{Binding RejectVerificationCommand}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding ManualVerificationAssistStatus}" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Check Chat Open" Command="{Binding SandboxCheckPrerequisitesCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Read Messages" Command="{Binding SandboxReadMessagesCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Find Input" Command="{Binding SandboxFindInputCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Insert Text" Command="{Binding SandboxInsertTextCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Send Message" Command="{Binding SandboxSendMessageCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Verify Message" Command="{Binding SandboxVerifyMessageCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Refresh Analytics" Command="{Binding RefreshWhatsAppAnalyticsCommand}"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding SandboxStatus}" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,16"/>
+
+                            <TextBlock Text="OCR Diagnostics" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Capture" Command="{Binding OcrCaptureCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Run OCR" Command="{Binding OcrRunCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Copy OCR Text" Command="{Binding OcrCopyTextCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Save OCR Snapshot" Command="{Binding OcrSaveSnapshotCommand}"/>
+                            </StackPanel>
+                            <Image Source="{Binding OcrPreviewImage}" MaxHeight="120" Stretch="Uniform" Margin="0,0,0,6"/>
+                            <TextBlock Text="{Binding OcrDetectedChatName, StringFormat=Chat: {0}}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                            <TextBlock Text="{Binding OcrConfidenceDisplay, StringFormat=Confidence: {0}}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                            <TextBlock Text="{Binding OcrDetectedMessages, StringFormat=Messages: {0}}" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBox Text="{Binding OcrRecognizedText}" IsReadOnly="True" MaxHeight="80" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" Margin="0,0,0,4"/>
+                            <TextBlock Text="{Binding OcrDiagnosticsStatus}" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,16"/>
+
+                            <TextBlock Text="WhatsApp Failure Diagnostics" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Refresh" Command="{Binding RefreshWhatsAppDiagnosticsCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Copy Selected Tree" Command="{Binding CopyWhatsAppDiagnosticCommand}" CommandParameter="{Binding SelectedWhatsAppDiagnostic}"/>
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding WhatsAppDiagnosticCaptures}" SelectedItem="{Binding SelectedWhatsAppDiagnostic, Mode=TwoWay}"
+                                      AutoGenerateColumns="False" MaxHeight="120" Margin="0,0,0,8">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Time" Binding="{Binding CapturedAtDisplay}" Width="70"/>
+                                    <DataGridTextColumn Header="Test" Binding="{Binding TestName}" Width="120"/>
+                                    <DataGridTextColumn Header="Window" Binding="{Binding WindowTitle}" Width="*"/>
+                                    <DataGridTextColumn Header="Failure" Binding="{Binding FailurePoint}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBox Text="{Binding SelectedDiagnosticJson}" IsReadOnly="True" MaxHeight="100" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" Margin="0,0,0,16"/>
+
+                            <TextBlock Text="Connector Diagnostics" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBox Width="100" Text="{Binding SelectedConnectorId, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" ToolTip="whatsapp, outlook, or browser"/>
+                                <Button Content="Refresh Tree" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshConnectorDiagnosticsCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Export Tree JSON" Command="{Binding ExportDiagnosticTreeCommand}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding DiagnosticsStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding DiagnosticNodes}" AutoGenerateColumns="False" MaxHeight="200" Margin="0,0,0,16">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                                    <DataGridTextColumn Header="Type" Binding="{Binding ControlType}" Width="120"/>
+                                    <DataGridTextColumn Header="AutomationId" Binding="{Binding AutomationId}" Width="120"/>
+                                    <DataGridTemplateColumn Header="Actions" Width="220">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Content="Copy" Command="{Binding DataContext.CopyDiagnosticSelectorCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" Margin="0,0,4,0"/>
+                                                    <Button Content="Focus" Command="{Binding DataContext.HighlightDiagnosticNodeCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" Margin="0,0,4,0"/>
+                                                    <Button Content="Save" Command="{Binding DataContext.SaveDiagnosticSelectorCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <TextBlock Text="Suggested Replacement Selectors" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Refresh Suggestions" Command="{Binding RefreshSuggestedSelectorsCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Accept Selected" Command="{Binding AcceptSuggestedSelectorCommand}" CommandParameter="{Binding SelectedSuggestedSelector}"/>
+                                <TextBlock Text="{Binding SuggestedSelectorStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="8,0,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding SuggestedReplacementSelectors}" SelectedItem="{Binding SelectedSuggestedSelector, Mode=TwoWay}"
+                                      AutoGenerateColumns="False" MaxHeight="100" Margin="0,0,0,16">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Suggested Selector" Binding="{Binding Display}" Width="*"/>
+                                    <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat=P0}" Width="80"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <TextBlock Text="Saved Selectors" Style="{StaticResource PanelHeaderStyle}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Refresh Selectors" Command="{Binding RefreshSavedSelectorsCommand}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding SelectorStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding SavedSelectors}" AutoGenerateColumns="False" MaxHeight="100">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Selector" Binding="{Binding Display}" Width="*"/>
+                                    <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat=P0}" Width="80"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Automation Timeline -->
+                <TabItem Header="Timeline">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Automation Lifecycle Timeline" Style="{StaticResource PanelHeaderStyle}"/>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+                            <Button Content="Refresh Timeline" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshAutomationTimelineCommand}" Margin="0,0,8,0"/>
+                            <TextBlock Text="{Binding TimelineStatus}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                        </StackPanel>
+                        <TextBlock Grid.Row="2" Text="Detected → Understood → Analyzed → Rule Generated → Approved → Executed → Verified"
+                                   FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,12"/>
+                        <DataGrid Grid.Row="3" ItemsSource="{Binding AutomationTimeline}" AutoGenerateColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="130"/>
+                                <DataGridTextColumn Header="Stage" Binding="{Binding Stage}" Width="120"/>
+                                <DataGridTextColumn Header="Summary" Binding="{Binding Summary}" Width="*"/>
+                                <DataGridTextColumn Header="Rule ID" Binding="{Binding RuleIdDisplay}" Width="80"/>
+                                <DataGridTextColumn Header="Execution ID" Binding="{Binding ExecutionId}" Width="120"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </TabItem>
+
+                <!-- Executions -->
+                <TabItem Header="Executions">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="180"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Automation Executions &amp; Replay" Style="{StaticResource PanelHeaderStyle}"/>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+                            <Button Content="Refresh" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshAutomationExecutionsCommand}" Margin="0,0,8,0"/>
+                            <Button Content="Replay Selected" Command="{Binding ReplaySelectedExecutionCommand}"/>
+                        </StackPanel>
+                        <DataGrid Grid.Row="2" ItemsSource="{Binding AutomationExecutions}" SelectedItem="{Binding SelectedExecution, Mode=TwoWay}" AutoGenerateColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Started" Binding="{Binding StartedDisplay}" Width="120"/>
+                                <DataGridTextColumn Header="Rule" Binding="{Binding RuleName}" Width="120"/>
+                                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="80"/>
+                                <DataGridTextColumn Header="Verification" Binding="{Binding VerificationStatus}" Width="80"/>
+                                <DataGridTextColumn Header="Level" Binding="{Binding VerificationLevel}" Width="50"/>
+                                <DataGridTextColumn Header="Result" Binding="{Binding VerificationResult}" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Grid.Row="3" Text="Replay Detail (timeline, inputs, verification)" FontWeight="SemiBold" Margin="0,12,0,4"/>
+                        <TextBox Grid.Row="4" Text="{Binding ReplayDetail}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="11"/>
+                    </Grid>
                 </TabItem>
 
                 <!-- Audit Trail -->

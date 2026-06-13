@@ -8,6 +8,7 @@
     <RootNamespace>WinSpark.App</RootNamespace>
     <AssemblyName>winSpark</AssemblyName>
     <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

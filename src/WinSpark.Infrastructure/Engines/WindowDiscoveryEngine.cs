@@ -4,8 +4,10 @@ using WinSpark.Domain.Constants;
 using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Interfaces.Services;
 using WinSpark.Domain.Models;
+using WinSpark.Domain.Utilities;
 using WinSpark.Infrastructure.Native;
 using WinSpark.Infrastructure.Services;
+using WinSpark.Infrastructure.Services.WhatsApp;
 
 namespace WinSpark.Infrastructure.Engines;
 
@@ -140,6 +142,10 @@ public sealed class WindowDiscoveryEngine : IWindowDiscoveryEngine, IDisposable
                     processCache[native.ProcessId] = processInfo;
                 }
 
+                if (processInfo.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
+                    WhatsAppWindowTitles.IsAuxiliary(native.Title))
+                    continue;
+
                 var metrics = _processMetrics.GetMetrics(native.ProcessId);
                 var friendlyName = _nameFormatter.FormatFriendlyName(processInfo.ProcessName, native.Title, native.ProcessId);
 
@@ -160,6 +166,7 @@ public sealed class WindowDiscoveryEngine : IWindowDiscoveryEngine, IDisposable
             }
 
             _processMetrics.PruneStaleSamples(processCache.Keys.ToHashSet());
+            EnsureWhatsAppWindowListed(windows, foregroundHandle, processCache);
         }, cancellationToken).ConfigureAwait(false);
 
         stopwatch.Stop();
@@ -179,6 +186,57 @@ public sealed class WindowDiscoveryEngine : IWindowDiscoveryEngine, IDisposable
             snapshot.DiscoveryDuration.TotalMilliseconds);
 
         return snapshot;
+    }
+
+    private static void EnsureWhatsAppWindowListed(
+        List<WindowInfo> windows,
+        IntPtr foregroundHandle,
+        Dictionary<int, (string ProcessName, string ExecutablePath)> processCache)
+    {
+        if (windows.Any(w =>
+                w.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
+                !WhatsAppWindowTitles.IsAuxiliary(w.Title)))
+            return;
+
+        Process? proc = null;
+        try
+        {
+            proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault();
+        }
+        catch
+        {
+            return;
+        }
+
+        if (proc is null)
+            return;
+
+        var handle = WhatsAppCaptureHandleResolver.FindBestWhatsAppWindow();
+        if (handle <= 0)
+            handle = WhatsAppCaptureHandleResolver.Resolve(proc.MainWindowHandle.ToInt64());
+        if (handle <= 0)
+            return;
+
+        if (windows.Any(w => w.Handle == handle))
+            return;
+
+        var title = proc.MainWindowTitle;
+        if (string.IsNullOrWhiteSpace(title) || WhatsAppWindowTitles.IsAuxiliary(title))
+            title = "WhatsApp";
+
+        if (!processCache.TryGetValue(proc.Id, out var processInfo))
+            processInfo = ResolveProcessInfo(proc.Id);
+
+        windows.Add(new WindowInfo
+        {
+            Handle = handle,
+            Title = title,
+            ProcessName = processInfo.ProcessName,
+            FriendlyName = "WhatsApp",
+            ProcessId = proc.Id,
+            ExecutablePath = processInfo.ExecutablePath,
+            IsActive = new IntPtr(handle) == foregroundHandle
+        });
     }
 
     private static (string ProcessName, string ExecutablePath) ResolveProcessInfo(int processId)

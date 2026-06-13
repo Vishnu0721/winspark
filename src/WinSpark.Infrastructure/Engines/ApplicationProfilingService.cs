@@ -7,6 +7,7 @@ using WinSpark.Domain.Interfaces.Automation;
 using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Models;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.Infrastructure.Engines;
 
@@ -148,9 +149,9 @@ public sealed class ApplicationProfilingService : IApplicationProfilingService
         ExecutablePath = entity.ExecutablePath,
         ProcessInformation = Deserialize<Dictionary<string, string>>(entity.ProcessInformationJson) ?? new(),
         DetectedControls = Deserialize<List<ControlPatternSummary>>(entity.DetectedControlsJson) ?? [],
-        DetectedPatterns = Deserialize<List<string>>(entity.DetectedPatternsJson) ?? [],
-        SupportedActions = Deserialize<List<string>>(entity.SupportedActionsJson) ?? [],
-        AutomationCapabilities = Deserialize<List<string>>(entity.AutomationCapabilitiesJson) ?? [],
+        DetectedPatterns = JsonStringListParser.Parse(entity.DetectedPatternsJson),
+        SupportedActions = JsonStringListParser.Parse(entity.SupportedActionsJson),
+        AutomationCapabilities = JsonStringListParser.Parse(entity.AutomationCapabilitiesJson),
         ProfiledAtUtc = entity.ProfiledAtUtc
     };
 

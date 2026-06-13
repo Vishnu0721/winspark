@@ -8,19 +8,21 @@ namespace WinSpark.App.ViewModels;
 public partial class WindowItemViewModel : ObservableObject
 {
     public long Handle { get; }
-    public string Title { get; }
+
+    [ObservableProperty] private string _title;
+    [ObservableProperty] private bool _isActive;
+    [ObservableProperty] private long _memoryBytes;
+    [ObservableProperty] private double _cpuPercent;
+    [ObservableProperty] private WindowStateKind _windowState;
+
     public string ProcessName { get; }
     public string FriendlyName { get; }
     public int ProcessId { get; }
     public string ExecutablePath { get; }
-    public long MemoryBytes { get; }
-    public double CpuPercent { get; }
     public DateTime? StartTimeUtc { get; }
-    public WindowStateKind WindowState { get; }
-    public bool IsActive { get; }
     public ImageSource? Icon { get; }
 
-    public string MemoryDisplay { get; }
+    public string MemoryDisplay => WindowInfo.FormatBytes(MemoryBytes);
     public string CpuDisplay => $"{CpuPercent:F1}%";
     public string StartTimeDisplay => StartTimeUtc?.ToLocalTime().ToString("g") ?? "N/A";
     public string StateDisplay => WindowState.ToString();
@@ -29,17 +31,29 @@ public partial class WindowItemViewModel : ObservableObject
     public WindowItemViewModel(WindowInfo window, ImageSource? icon = null)
     {
         Handle = window.Handle;
-        Title = window.Title;
+        _title = window.Title;
         ProcessName = window.ProcessName;
         FriendlyName = window.FriendlyName;
         ProcessId = window.ProcessId;
         ExecutablePath = window.ExecutablePath;
+        _memoryBytes = window.MemoryBytes;
+        _cpuPercent = window.CpuPercent;
+        StartTimeUtc = window.StartTimeUtc;
+        _windowState = window.WindowState;
+        _isActive = window.IsActive;
+        Icon = icon;
+    }
+
+    public void UpdateFrom(WindowInfo window)
+    {
+        Title = window.Title;
+        IsActive = window.IsActive;
         MemoryBytes = window.MemoryBytes;
         CpuPercent = window.CpuPercent;
-        StartTimeUtc = window.StartTimeUtc;
         WindowState = window.WindowState;
-        IsActive = window.IsActive;
-        Icon = icon;
-        MemoryDisplay = WindowInfo.FormatBytes(window.MemoryBytes);
+        OnPropertyChanged(nameof(MemoryDisplay));
+        OnPropertyChanged(nameof(CpuDisplay));
+        OnPropertyChanged(nameof(ActiveDisplay));
+        OnPropertyChanged(nameof(StateDisplay));
     }
 }

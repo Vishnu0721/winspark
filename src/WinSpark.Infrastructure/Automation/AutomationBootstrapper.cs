@@ -32,5 +32,6 @@ internal static class AutomationBootstrapper
         registry.RegisterAction(serviceProvider.GetRequiredService<RestoreWindowAction>());
         registry.RegisterAction(serviceProvider.GetRequiredService<CloseWindowAction>());
         registry.RegisterAction(serviceProvider.GetRequiredService<InjectTextAction>());
+        registry.RegisterAction(serviceProvider.GetRequiredService<ConnectorSendAction>());
     }
 }

@@ -133,6 +133,10 @@ public partial class MainViewModel
 
     private void RefreshRuleBuilderCatalog()
     {
+        var triggerTypeId = SelectedTrigger?.TypeId;
+        var conditionTypeId = SelectedCondition?.TypeId;
+        var actionTypeId = SelectedAction?.TypeId;
+
         AvailableTriggers.Clear();
         foreach (var item in _ruleCatalog.GetTriggers(RuleBuilderSearch))
             AvailableTriggers.Add(item);
@@ -145,9 +149,12 @@ public partial class MainViewModel
         foreach (var item in _ruleCatalog.GetActions(RuleBuilderSearch))
             AvailableActions.Add(item);
 
-        SelectedTrigger ??= AvailableTriggers.FirstOrDefault();
-        SelectedCondition ??= AvailableConditions.FirstOrDefault();
-        SelectedAction ??= AvailableActions.FirstOrDefault();
+        SelectedTrigger = AvailableTriggers.FirstOrDefault(i => i.TypeId == triggerTypeId)
+                          ?? AvailableTriggers.FirstOrDefault();
+        SelectedCondition = AvailableConditions.FirstOrDefault(i => i.TypeId == conditionTypeId)
+                            ?? AvailableConditions.FirstOrDefault();
+        SelectedAction = AvailableActions.FirstOrDefault(i => i.TypeId == actionTypeId)
+                         ?? AvailableActions.FirstOrDefault();
     }
 
     private async Task InitializeAutomationAsync()

@@ -10,13 +10,18 @@ using WinSpark.AI.Hosting;
 using WinSpark.AI.Intent;
 using WinSpark.AI.Memory;
 using WinSpark.AI.Profiling;
+using WinSpark.AI.Connectors;
 using WinSpark.AI.Providers;
 using WinSpark.AI.Recommendations;
 using WinSpark.AI.Security;
+using WinSpark.AI.Services;
+using WinSpark.AI.Services.Conversation;
 using WinSpark.Domain.Constants;
 using WinSpark.Domain.Interfaces.Agents;
 using WinSpark.Domain.Interfaces.AI;
+using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Repositories;
+using WinSpark.Domain.Models.AI;
 
 namespace WinSpark.AI.DependencyInjection;
 
@@ -31,9 +36,11 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient(nameof(GeminiProvider));
         services.AddHttpClient(nameof(OllamaProvider));
         services.AddHttpClient(nameof(LocalLlmProvider));
+        services.AddHttpClient(nameof(GPT55TurboProvider));
 
         services.TryAddSingleton<IEnumerable<IChatProvider>>(sp => new IChatProvider[]
         {
+            CreateProvider<GPT55TurboProvider>(sp, GPT55TurboProvider.Id, "https://api.openai.com/v1", GPT55TurboProvider.DefaultModelName),
             CreateProvider<OpenAIProvider>(sp, OpenAIProvider.Id, "https://api.openai.com/v1", "gpt-4o-mini"),
             CreateProvider<AnthropicProvider>(sp, AnthropicProvider.Id, "https://api.anthropic.com/v1", "claude-3-5-haiku-20241022"),
             CreateProvider<GeminiProvider>(sp, GeminiProvider.Id, "https://generativelanguage.googleapis.com/v1beta", "gemini-1.5-flash"),
@@ -42,6 +49,7 @@ public static class ServiceCollectionExtensions
         });
 
         services.TryAddSingleton<IAIGateway, AIGateway>();
+        services.TryAddSingleton<IVisualIntelligenceService, VisualIntelligenceService>();
         services.TryAddSingleton<IAISafetyService, AISafetyLayer>();
         services.TryAddSingleton<IAIMemoryService, AIMemoryService>();
         services.TryAddSingleton<IConversationMemory>(sp => sp.GetRequiredService<IAIMemoryService>());
@@ -51,6 +59,28 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IEventAnalysisEngine, EventAnalysisEngine>();
         services.TryAddSingleton<IRecommendationEngine, RecommendationEngine>();
         services.TryAddSingleton<IIntentProcessor, IntentProcessor>();
+        services.TryAddSingleton<IDesktopContextService, DesktopContextService>();
+        services.TryAddSingleton<IWorkflowAnalysisService, WorkflowAnalysisService>();
+        services.TryAddSingleton<IAiAutomationRecommendationService, AiAutomationRecommendationService>();
+        services.TryAddSingleton<IActionPlanningService, ActionPlanningService>();
+        services.TryAddSingleton<IAutomationFeedbackService, AutomationFeedbackService>();
+        services.TryAddSingleton<IConnectorHealthService, ConnectorHealthService>();
+        services.TryAddSingleton<IApplicationConnectorRegistry, ApplicationConnectorRegistry>();
+        services.TryAddSingleton<IConversationMemoryService, ConversationMemoryService>();
+        services.TryAddSingleton<ICommitmentTracker, CommitmentTracker>();
+        services.TryAddSingleton<IQuestionTracker, QuestionTracker>();
+        services.TryAddSingleton<IConversationTopicTracker, ConversationTopicTracker>();
+        services.TryAddSingleton<IConversationStateService, ConversationStateService>();
+        services.TryAddSingleton<IConversationContextService, ConversationContextService>();
+        services.TryAddSingleton<IConversationAnalysisService, ConversationAnalysisService>();
+        services.TryAddSingleton<IReplyGenerationService, ReplyGenerationService>();
+        services.TryAddSingleton<IActionExtractionService, ActionExtractionService>();
+        services.TryAddSingleton<IConversationIntelligenceWorkflow, ConversationIntelligenceWorkflow>();
+        services.TryAddSingleton<IConversationIntelligenceCertificationService, ConversationIntelligenceCertificationService>();
+        services.TryAddSingleton<IConversationReplyAnalyticsService, ConversationReplyAnalyticsService>();
+        services.TryAddSingleton<IAiExecutionTraceService, AiExecutionTraceService>();
+        services.TryAddSingleton(_ => new AgentContext(AgentContext.DefaultSystemPrompt));
+        services.TryAddSingleton<IGptService, GptService>();
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAgent, ContextAgent>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAgent, RecommendationAgent>());
@@ -99,9 +129,17 @@ public static class ServiceCollectionExtensions
             new Func<string?>(() =>
             {
                 var entity = providerRepo.GetByProviderIdAsync(providerId).GetAwaiter().GetResult();
-                return entity is null || string.IsNullOrEmpty(entity.ApiKeyEncrypted)
-                    ? null
-                    : Services.ApiKeyProtector.Unprotect(entity.ApiKeyEncrypted);
+                if (entity is not null && !string.IsNullOrEmpty(entity.ApiKeyEncrypted))
+                    return Services.ApiKeyProtector.Unprotect(entity.ApiKeyEncrypted);
+
+                if (string.Equals(providerId, GPT55TurboProvider.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    var openAi = providerRepo.GetByProviderIdAsync(OpenAIProvider.Id).GetAwaiter().GetResult();
+                    if (openAi is not null && !string.IsNullOrEmpty(openAi.ApiKeyEncrypted))
+                        return Services.ApiKeyProtector.Unprotect(openAi.ApiKeyEncrypted);
+                }
+
+                return null;
             }),
             new Func<string>(() =>
             {
@@ -110,11 +148,26 @@ public static class ServiceCollectionExtensions
             }),
             new Func<string>(() =>
             {
-                var model = settingsRepo.GetValueAsync(WinSparkConstants.SettingsAiDefaultModel).GetAwaiter().GetResult();
-                if (!string.IsNullOrWhiteSpace(model))
-                    return model;
                 var entity = providerRepo.GetByProviderIdAsync(providerId).GetAwaiter().GetResult();
-                return string.IsNullOrWhiteSpace(entity?.DefaultModel) ? defaultModel : entity.DefaultModel;
+                var activeProvider = settingsRepo.GetValueAsync(WinSparkConstants.SettingsAiActiveProvider).GetAwaiter().GetResult();
+                if (string.Equals(providerId, activeProvider, StringComparison.OrdinalIgnoreCase))
+                {
+                    var globalModel = settingsRepo.GetValueAsync(WinSparkConstants.SettingsAiDefaultModel).GetAwaiter().GetResult();
+                    if (!string.IsNullOrWhiteSpace(globalModel))
+                        return providerId == GPT55TurboProvider.Id
+                            ? GPT55TurboProvider.NormalizeModelName(globalModel)
+                            : globalModel;
+                }
+
+                var providerModel = entity?.DefaultModel;
+                if (!string.IsNullOrWhiteSpace(providerModel))
+                    return providerId == GPT55TurboProvider.Id
+                        ? GPT55TurboProvider.NormalizeModelName(providerModel)
+                        : providerModel;
+
+                return providerId == GPT55TurboProvider.Id
+                    ? GPT55TurboProvider.NormalizeModelName(defaultModel)
+                    : defaultModel;
             }))!;
     }
 }

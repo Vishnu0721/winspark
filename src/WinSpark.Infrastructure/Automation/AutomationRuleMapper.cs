@@ -52,7 +52,14 @@ internal static class AutomationRuleMapper
         if (string.IsNullOrWhiteSpace(json))
             return Activator.CreateInstance<T>()!;
 
-        return JsonSerializer.Deserialize<T>(json, JsonOptions) ?? Activator.CreateInstance<T>()!;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, JsonOptions) ?? Activator.CreateInstance<T>()!;
+        }
+        catch
+        {
+            return Activator.CreateInstance<T>()!;
+        }
     }
 
     private static IReadOnlyList<T> DeserializeList<T>(string json)
@@ -60,6 +67,13 @@ internal static class AutomationRuleMapper
         if (string.IsNullOrWhiteSpace(json))
             return [];
 
-        return JsonSerializer.Deserialize<List<T>>(json, JsonOptions) ?? [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<T>>(json, JsonOptions) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
     }
 }

@@ -1,10 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Automation;
+using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Interfaces.EventBus;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Interfaces.Services;
+using WinSpark.Infrastructure.Connectors;
 using WinSpark.Infrastructure.Automation;
 using WinSpark.Infrastructure.Automation.BuiltIn;
 using WinSpark.Infrastructure.Data;
@@ -65,8 +68,60 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IMeetingInsightRepository, MeetingInsightRepository>();
         services.TryAddSingleton<IActionItemRepository, ActionItemRepository>();
         services.TryAddSingleton<ICommunicationRecommendationRepository, CommunicationRecommendationRepository>();
+        services.TryAddSingleton<IWorkflowInsightRepository, WorkflowInsightRepository>();
+        services.TryAddSingleton<IAutomationExecutionRepository, AutomationExecutionRepository>();
+        services.TryAddSingleton<IApplicationStateRepository, ApplicationStateRepository>();
+        services.TryAddSingleton<IAutomationTimelineRepository, AutomationTimelineRepository>();
+        services.TryAddSingleton<IAutomationFeedbackRepository, AutomationFeedbackRepository>();
+        services.TryAddSingleton<IConversationReplyAnalyticsRepository, ConversationReplyAnalyticsRepository>();
+        services.TryAddSingleton<IAiExecutionTraceRepository, AiExecutionTraceRepository>();
+        services.TryAddSingleton<IConnectorValidationRepository, ConnectorValidationRepository>();
+        services.TryAddSingleton<IConnectorSelectorRepository, ConnectorSelectorRepository>();
+        services.TryAddSingleton<IUnifiedSelectorRepository, UnifiedSelectorRepository>();
+        services.TryAddSingleton<IWhatsAppSelectorRepository, WhatsAppSelectorRepository>();
+        services.TryAddSingleton<IWhatsAppDiagnosticsRepository, WhatsAppDiagnosticsRepository>();
+        services.TryAddSingleton<Connectors.WhatsApp.SqliteStrategyMetricStore>();
+        services.TryAddSingleton<INotificationMonitorConnector, Connectors.WhatsApp.NotificationMonitorConnector>();
+        services.TryAddSingleton<IWhatsAppReadStrategy, Connectors.WhatsApp.WhatsAppReadStrategy>();
+        services.TryAddSingleton<IWhatsAppConnectorAnalytics, Connectors.WhatsApp.WhatsAppConnectorAnalyticsService>();
+        services.TryAddSingleton<IWhatsAppConnectorSandbox, Connectors.WhatsApp.WhatsAppConnectorSandboxService>();
+        services.TryAddSingleton<IInputDetectionService, Connectors.WhatsApp.InputDetectionService>();
+        services.TryAddSingleton<IReadReliabilityEngine, Connectors.WhatsApp.ReadReliabilityEngine>();
+        services.TryAddSingleton<IReliabilityDashboardService, ReliabilityDashboardService>();
+        services.TryAddSingleton<IReliabilityFailureClusterService, Connectors.WhatsApp.ReliabilityFailureClusterService>();
+        services.TryAddSingleton<ICertificationHarnessService, CertificationHarnessService>();
+        services.TryAddSingleton<IManualValidationService, ManualValidationService>();
+        services.TryAddSingleton<IChatFingerprintService, Connectors.WhatsApp.ChatFingerprintService>();
+        services.TryAddSingleton<IWhatsAppSendAutomationService, Connectors.WhatsApp.WhatsAppSendAutomationService>();
+        services.TryAddSingleton<IVerificationEvidenceEngine, Connectors.WhatsApp.VerificationEvidenceEngine>();
+        services.TryAddSingleton<IMessageTrackingRepository, MessageTrackingRepository>();
+        services.TryAddSingleton<IWhatsAppVisualLayoutService, Connectors.WhatsApp.WhatsAppVisualLayoutService>();
+        services.TryAddSingleton<Domain.Interfaces.Vision.IWindowVisualCaptureService, Vision.WindowVisualCaptureService>();
+        services.TryAddSingleton<Domain.Interfaces.Vision.IOcrService, Vision.WindowsOcrService>();
+        services.TryAddSingleton<IWhatsAppOcrReader, Connectors.WhatsApp.WhatsAppOcrReader>();
+        services.TryAddSingleton<IVisualFingerprintService, Connectors.WhatsApp.VisualFingerprintService>();
+        services.TryAddSingleton<IMessageAppearanceDetector, Connectors.WhatsApp.MessageAppearanceDetector>();
+        services.TryAddSingleton<IVisualChatDetector, Connectors.WhatsApp.VisualChatDetector>();
+        services.TryAddSingleton<IUnreadBadgeDetector, Connectors.WhatsApp.UnreadBadgeDetector>();
+        services.TryAddSingleton<IHybridVerificationService, Connectors.WhatsApp.HybridVerificationService>();
+        services.TryAddSingleton<IOcrDiagnosticsService, Connectors.WhatsApp.OcrDiagnosticsService>();
 
+        services.TryAddSingleton<IWhatsAppConversationSessionService, Services.WhatsApp.WhatsAppConversationSessionService>();
+        services.TryAddSingleton<Services.WhatsApp.WhatsAppCaptureTraceStore>();
+        services.TryAddSingleton<Services.WhatsApp.WhatsAppOcrMessageExtractor>();
+        services.TryAddSingleton<IWhatsAppCaptureValidationService, Services.WhatsApp.WhatsAppCaptureValidationService>();
+        services.TryAddSingleton<Services.WhatsApp.WhatsAppSendTraceStore>();
+        services.TryAddSingleton<Services.WhatsApp.WhatsAppComposeProbe>();
+        services.TryAddSingleton<Services.WhatsApp.WhatsAppSendPipelineExecutor>();
+        services.TryAddSingleton<IWhatsAppSendValidationService, Services.WhatsApp.WhatsAppSendValidationService>();
         services.AddWinSparkAI();
+        services.TryAddSingleton<IWhatsAppMonitorService, Services.WhatsApp.WhatsAppMonitorService>();
+        services.TryAddSingleton<IWhatsAppSendService, Services.WhatsApp.WhatsAppSendService>();
+        services.TryAddSingleton<IWhatsAppConversationPipelineService, Services.WhatsApp.WhatsAppConversationPipelineService>();
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationConnector, WhatsAppConnector>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationConnector, OutlookConnector>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationConnector, BrowserConnector>());
 
         services.TryAddSingleton<IAutomationThreadManager, StaAutomationThreadManager>();
         services.TryAddSingleton<IRuleIndex, TriggerIndexedRuleIndex>();
@@ -85,6 +140,15 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ITextInjectionEngine, TextInjectionEngine>();
         services.TryAddSingleton<INotificationMonitoringEngine, NotificationMonitoringEngine>();
         services.TryAddSingleton<IApplicationProfilingService, ApplicationProfilingService>();
+        services.TryAddSingleton<IApplicationStateEngine, ApplicationStateEngine>();
+        services.TryAddSingleton<IAutomationTimelineService, AutomationTimelineService>();
+        services.TryAddSingleton<IReliabilityMetricsService, ReliabilityMetricsService>();
+        services.TryAddSingleton<IConnectorDiagnosticsService, ConnectorDiagnosticsService>();
+        services.TryAddSingleton<IUiSelectorEngine, UiSelectorEngine>();
+        services.TryAddSingleton<IConnectorValidationService, ConnectorValidationService>();
+        services.TryAddSingleton<IAutomationReplayService, AutomationReplayService>();
+        services.TryAddSingleton<IVerificationService, VerificationService>();
+        services.TryAddSingleton<IAutomationExecutionService, AutomationExecutionService>();
 
         services.TryAddSingleton<LogEventAction>();
         services.TryAddSingleton<ShowNotificationAction>();
@@ -96,6 +160,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<RestoreWindowAction>();
         services.TryAddSingleton<CloseWindowAction>();
         services.TryAddSingleton<InjectTextAction>();
+        services.TryAddSingleton<ConnectorSendAction>();
 
         services.TryAddSingleton<IAutomationComponentRegistry>(sp =>
         {

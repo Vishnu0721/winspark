@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using WinSpark.Domain.Constants;
 using WinSpark.Domain.Interfaces.Agents;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Repositories;
@@ -93,27 +95,130 @@ public partial class MainViewModel
         };
 
     [RelayCommand]
-    private async Task RefreshAllCommunicationsDataAsync()
+    private Task RefreshAllCommunicationsDataAsync() =>
+        RunSafeAsync(RefreshAllCommunicationsDataCoreAsync, msg => CommunicationsStatus = msg, "Communication refresh");
+
+    private async Task RefreshAllCommunicationsDataCoreAsync()
     {
-        await RefreshCommunicationAgentsAsync().ConfigureAwait(false);
-        await RefreshCommunicationMessagesAsync().ConfigureAwait(false);
-        await RefreshMeetingInsightsAsync().ConfigureAwait(false);
-        await RefreshActionItemsAsync().ConfigureAwait(false);
-        await RefreshConversationSummariesAsync().ConfigureAwait(false);
-        await RefreshDraftResponsesAsync().ConfigureAwait(false);
-        await RefreshCommunicationRecommendationsAsync().ConfigureAwait(false);
-        await RefreshCommunicationAutomationsAsync().ConfigureAwait(false);
-        await ExtractActiveCommunicationContextAsync().ConfigureAwait(false);
-        await _dispatcher.InvokeAsync(() => CommunicationsStatus = "All communication data refreshed.");
+        await EnsureFreshSnapshotAsync().ConfigureAwait(false);
+
+        await RunCommunicationStepAsync("agents", RefreshCommunicationAgentsAsync).ConfigureAwait(false);
+        await RunCommunicationStepAsync("messages", RefreshCommunicationMessagesAsync).ConfigureAwait(false);
+        await RunCommunicationStepAsync("meetings", RefreshMeetingInsightsAsync).ConfigureAwait(false);
+        await RunCommunicationStepAsync("action items", RefreshActionItemsAsync).ConfigureAwait(false);
+        await RunCommunicationStepAsync("summaries", RefreshConversationSummariesAsync).ConfigureAwait(false);
+        await RunCommunicationStepAsync("draft responses", RefreshDraftResponsesAsync).ConfigureAwait(false);
+        await RunCommunicationStepAsync("recommendations", RefreshCommunicationRecommendationsAsync).ConfigureAwait(false);
+        await RunCommunicationStepAsync("automations", RefreshCommunicationAutomationsAsync).ConfigureAwait(false);
+        await RunCommunicationStepAsync("active context", ExtractActiveCommunicationContextCoreAsync).ConfigureAwait(false);
+
+        await _timelineService.RecordAsync(
+            Domain.Entities.AutomationTimelineStage.Detected,
+            "Communication data refreshed").ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(() => CommunicationsStatus = $"Refreshed at {DateTime.Now:HH:mm:ss} — snapshot is current.");
+    }
+
+    private async Task EnsureFreshSnapshotAsync()
+    {
+        await _discoveryEngine.DiscoverAsync().ConfigureAwait(false);
+    }
+
+    private async Task RunCommunicationStepAsync(string stepName, Func<Task> step)
+    {
+        try
+        {
+            await step().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Communication refresh step '{Step}' failed", stepName);
+            await _dispatcher.InvokeAsync(() =>
+                CommunicationsStatus = $"Partial refresh — '{stepName}' failed: {ex.Message}");
+        }
     }
 
     [RelayCommand]
-    private async Task ExtractActiveCommunicationContextAsync()
+    private Task ExtractActiveCommunicationContextAsync() =>
+        RunSafeAsync(ExtractActiveCommunicationContextCoreAsync, msg => ActiveCommunicationContext = msg, "Context extraction");
+
+    private async Task ExtractActiveCommunicationContextCoreAsync()
     {
-        var context = await _communicationManager.ExtractContextForActiveAppAsync().ConfigureAwait(false);
+        await EnsureFreshSnapshotAsync().ConfigureAwait(false);
+        var (context, selectionNote) = await ResolveCommunicationContextAsync().ConfigureAwait(false);
+        string summary;
+
+        if (context is not null)
+        {
+            summary = context.Summary;
+            if (context.Platform.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase))
+            {
+                var connectorSummary = await TryGetConnectorSummaryAsync(WinSparkConstants.WhatsAppConnectorId).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(connectorSummary))
+                    summary += $"\n[Connector] {connectorSummary}";
+            }
+        }
+        else
+        {
+            summary = selectionNote ?? "No communication agent matched a visible window.";
+        }
+
         await _dispatcher.InvokeAsync(() =>
-            ActiveCommunicationContext = context?.Summary ?? "No communication agent matched the active window.");
+        {
+            ActiveCommunicationContext = summary;
+            CommunicationsStatus = $"Context extracted at {DateTime.Now:HH:mm:ss}.";
+        });
     }
+
+    private async Task<(ConversationContext? Context, string? SelectionNote)> ResolveCommunicationContextAsync()
+    {
+        if (SelectedApplication is not null && !IsWinSparkProcess(SelectedApplication.ProcessName))
+        {
+            var selectedAgent = _communicationManager.GetAgentForProcess(SelectedApplication.ProcessName);
+            if (selectedAgent is null)
+            {
+                return (null,
+                    $"Selected: {SelectedApplication.FriendlyName} — not a communication app. " +
+                    "Select WhatsApp, Outlook, Teams, or Slack in the sidebar, or use Overview for browser/app details.");
+            }
+
+            var selectedContext = await _communicationManager
+                .ExtractContextForProcessAsync(SelectedApplication.ProcessName)
+                .ConfigureAwait(false);
+            if (selectedContext is not null)
+                return (selectedContext, null);
+        }
+
+        var active = _discoveryEngine.CurrentSnapshot?.Windows.FirstOrDefault(w => w.IsActive);
+        if (active is not null && !IsWinSparkProcess(active.ProcessName))
+        {
+            var activeContext = await _communicationManager.ExtractContextForProcessAsync(active.ProcessName).ConfigureAwait(false);
+            if (activeContext is not null)
+                return (activeContext, null);
+        }
+
+        var commProcesses = new[] { "WhatsApp", "OUTLOOK", "Teams", "Slack" };
+        var snapshot = _discoveryEngine.CurrentSnapshot;
+        if (snapshot is not null)
+        {
+            foreach (var process in commProcesses)
+            {
+                var window = snapshot.Windows.FirstOrDefault(w =>
+                    w.ProcessName.Contains(process, StringComparison.OrdinalIgnoreCase));
+                if (window is null)
+                    continue;
+
+                var resolved = await _communicationManager.ExtractContextForProcessAsync(window.ProcessName).ConfigureAwait(false);
+                if (resolved is not null)
+                    return (resolved, null);
+            }
+        }
+
+        return (null, "No communication apps are running.");
+    }
+
+    private static bool IsWinSparkProcess(string processName) =>
+        processName.Contains("winSpark", StringComparison.OrdinalIgnoreCase) ||
+        processName.Contains("WinSpark", StringComparison.OrdinalIgnoreCase);
 
     [RelayCommand]
     private async Task RefreshCommunicationMessagesAsync()

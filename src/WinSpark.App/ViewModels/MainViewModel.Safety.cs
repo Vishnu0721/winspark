@@ -66,7 +66,13 @@ public partial class MainViewModel
         var allowlisted = SafetyAllowlistItems.Where(i => i.IsAllowlisted).Select(i => i.TypeId).ToList();
         await _safetyPolicy.SetAllowlistedActionsAsync(allowlisted).ConfigureAwait(false);
 
-        await _dispatcher.InvokeAsync(() => SafetyStatus = "Safety settings saved.");
+        var savedAllowlist = await _safetyPolicy.GetAllowlistedActionsAsync().ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(() =>
+        {
+            foreach (var item in SafetyAllowlistItems)
+                item.IsAllowlisted = savedAllowlist.Contains(item.TypeId, StringComparer.OrdinalIgnoreCase);
+            SafetyStatus = $"Safety settings saved at {DateTime.Now:HH:mm:ss} ({savedAllowlist.Count} allowlisted actions).";
+        });
     }
 
     [RelayCommand]

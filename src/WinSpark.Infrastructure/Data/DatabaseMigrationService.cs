@@ -52,11 +52,35 @@ public sealed class DatabaseMigrationService
         if (current < 5)
             await ApplyMigration5Async(connection, cancellationToken).ConfigureAwait(false);
 
-        var final = await _schemaVersion.GetCurrentVersionAsync(cancellationToken).ConfigureAwait(false);
-        if (final < WinSparkConstants.SchemaVersion)
-        {
-            await _schemaVersion.SetVersionAsync(WinSparkConstants.SchemaVersion, "Phase-5 communication agents schema", cancellationToken).ConfigureAwait(false);
-        }
+        if (current < 6)
+            await ApplyMigration6Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 7)
+            await ApplyMigration7Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 8)
+            await ApplyMigration8Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 9)
+            await ApplyMigration9Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 10)
+            await ApplyMigration10Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 11)
+            await ApplyMigration11Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 12)
+            await ApplyMigration12Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 13)
+            await ApplyMigration13Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 14)
+            await ApplyMigration14Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 15)
+            await ApplyMigration15Async(connection, cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation("Database schema at version {Version}", WinSparkConstants.SchemaVersion);
     }
@@ -318,6 +342,379 @@ public sealed class DatabaseMigrationService
             """, cancellationToken).ConfigureAwait(false);
 
         await _schemaVersion.SetVersionAsync(5, "Phase-5 communication agent tables", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration6Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 6: AI workflow insights");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS WorkflowInsights (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                InsightId TEXT NOT NULL UNIQUE,
+                Name TEXT NOT NULL,
+                Description TEXT NOT NULL DEFAULT '',
+                Confidence REAL NOT NULL DEFAULT 0,
+                StepsJson TEXT NOT NULL DEFAULT '[]',
+                FirstSeenUtc TEXT NOT NULL,
+                LastSeenUtc TEXT NOT NULL,
+                Occurrences INTEGER NOT NULL DEFAULT 1,
+                AiReasoning TEXT
+            );
+            CREATE INDEX IF NOT EXISTS IX_WorkflowInsights_LastSeenUtc ON WorkflowInsights(LastSeenUtc DESC);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(6, "AI workflow insights table", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration7Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 7: Phase-6 automation execution and application state");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS AutomationExecutions (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ExecutionId TEXT NOT NULL UNIQUE,
+                RuleId INTEGER NOT NULL,
+                RuleName TEXT NOT NULL DEFAULT '',
+                Source TEXT NOT NULL DEFAULT '',
+                Status TEXT NOT NULL DEFAULT 'Pending',
+                StartedAtUtc TEXT NOT NULL,
+                CompletedAtUtc TEXT,
+                Error TEXT,
+                VerificationResult TEXT,
+                VerificationStatus TEXT NOT NULL DEFAULT 'Unknown',
+                ActionResultsJson TEXT NOT NULL DEFAULT '[]'
+            );
+            CREATE INDEX IF NOT EXISTS IX_AutomationExecutions_StartedAtUtc ON AutomationExecutions(StartedAtUtc DESC);
+            CREATE INDEX IF NOT EXISTS IX_AutomationExecutions_RuleId ON AutomationExecutions(RuleId);
+            CREATE TABLE IF NOT EXISTS ApplicationStates (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                StateId TEXT NOT NULL,
+                AppName TEXT NOT NULL,
+                Platform TEXT NOT NULL DEFAULT '',
+                Version INTEGER NOT NULL DEFAULT 1,
+                StateJson TEXT NOT NULL,
+                CapturedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ApplicationStates_AppName_Captured ON ApplicationStates(AppName, CapturedAtUtc DESC);
+            CREATE TABLE IF NOT EXISTS AutomationTimelineEvents (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                EventId TEXT NOT NULL UNIQUE,
+                ExecutionId TEXT,
+                RuleId INTEGER,
+                Stage TEXT NOT NULL,
+                Summary TEXT NOT NULL DEFAULT '',
+                DetailsJson TEXT,
+                OccurredAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_AutomationTimelineEvents_OccurredAtUtc ON AutomationTimelineEvents(OccurredAtUtc DESC);
+            CREATE TABLE IF NOT EXISTS AutomationFeedback (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                FeedbackId TEXT NOT NULL UNIQUE,
+                FeedbackType TEXT NOT NULL,
+                ReferenceId TEXT NOT NULL DEFAULT '',
+                Summary TEXT NOT NULL DEFAULT '',
+                DetailsJson TEXT,
+                RecordedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_AutomationFeedback_RecordedAtUtc ON AutomationFeedback(RecordedAtUtc DESC);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(7, "Phase-6 execution, state, timeline, feedback", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration8Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 8: Phase-7 validation, selectors, reliability");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS ConnectorValidationResults (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ResultId TEXT NOT NULL UNIQUE,
+                ConnectorId TEXT NOT NULL,
+                TestName TEXT NOT NULL,
+                Success INTEGER NOT NULL DEFAULT 0,
+                FailureReason TEXT,
+                ExecutionTimeMs REAL NOT NULL DEFAULT 0,
+                RanAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ConnectorValidationResults_ConnectorId ON ConnectorValidationResults(ConnectorId, RanAtUtc DESC);
+            CREATE TABLE IF NOT EXISTS ConnectorSelectors (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                SelectorId TEXT NOT NULL UNIQUE,
+                ConnectorId TEXT NOT NULL,
+                ProcessName TEXT NOT NULL DEFAULT '',
+                SelectorJson TEXT NOT NULL DEFAULT '{}',
+                Confidence REAL NOT NULL DEFAULT 0,
+                LastValidatedUtc TEXT,
+                CreatedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ConnectorSelectors_ConnectorId ON ConnectorSelectors(ConnectorId);
+            CREATE TABLE IF NOT EXISTS ReliabilityMetricEvents (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                EventId TEXT NOT NULL UNIQUE,
+                MetricKind TEXT NOT NULL,
+                ReferenceId TEXT NOT NULL DEFAULT '',
+                Summary TEXT NOT NULL DEFAULT '',
+                RecordedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ReliabilityMetricEvents_RecordedAtUtc ON ReliabilityMetricEvents(RecordedAtUtc DESC);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await ExecuteAsync(connection, """
+            ALTER TABLE AutomationExecutions ADD COLUMN VerificationLevel INTEGER NOT NULL DEFAULT 0;
+            """, cancellationToken).ConfigureAwait(false);
+        await ExecuteAsync(connection, """
+            ALTER TABLE AutomationExecutions ADD COLUMN VerificationConfidence REAL NOT NULL DEFAULT 0;
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(8, "Phase-7 validation, selectors, reliability", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration9Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 9: Phase-8 WhatsApp reliability");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS WhatsAppSelectors (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                SelectorId TEXT NOT NULL UNIQUE,
+                Purpose TEXT NOT NULL,
+                SelectorJson TEXT NOT NULL DEFAULT '{}',
+                WhatsAppVersion TEXT NOT NULL DEFAULT 'unknown',
+                SuccessCount INTEGER NOT NULL DEFAULT 0,
+                FailureCount INTEGER NOT NULL DEFAULT 0,
+                LastSuccessUtc TEXT,
+                Confidence REAL NOT NULL DEFAULT 0.5,
+                CreatedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_WhatsAppSelectors_Purpose ON WhatsAppSelectors(Purpose, Confidence DESC);
+            CREATE TABLE IF NOT EXISTS WhatsAppDiagnostics (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                DiagnosticId TEXT NOT NULL UNIQUE,
+                RunId TEXT NOT NULL,
+                TestName TEXT NOT NULL,
+                WindowTitle TEXT NOT NULL DEFAULT '',
+                TreeSnapshotJson TEXT NOT NULL DEFAULT '{}',
+                FailurePoint TEXT NOT NULL DEFAULT '',
+                CapturedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_WhatsAppDiagnostics_RunId ON WhatsAppDiagnostics(RunId, CapturedAtUtc DESC);
+            CREATE TABLE IF NOT EXISTS WhatsAppStrategyMetrics (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                StrategyName TEXT NOT NULL UNIQUE,
+                SuccessCount INTEGER NOT NULL DEFAULT 0,
+                FailureCount INTEGER NOT NULL DEFAULT 0,
+                LastUsedUtc TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS WhatsAppConnectorAnalytics (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                Operation TEXT NOT NULL,
+                Success INTEGER NOT NULL,
+                StrategyUsed TEXT,
+                RecordedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_WhatsAppConnectorAnalytics_Operation ON WhatsAppConnectorAnalytics(Operation, RecordedAtUtc DESC);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await TryAddColumnAsync(connection, "ConnectorValidationResults", "StepStatus", "TEXT NOT NULL DEFAULT 'Pass'", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorValidationResults", "SelectorUsed", "TEXT", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorValidationResults", "StrategyUsed", "TEXT", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorValidationResults", "RunId", "TEXT", cancellationToken);
+
+        await _schemaVersion.SetVersionAsync(9, "Phase-8 WhatsApp reliability", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration10Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 10: Phase-9 unified selectors and reliability");
+
+        await TryAddColumnAsync(connection, "ConnectorSelectors", "Purpose", "TEXT NOT NULL DEFAULT ''", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorSelectors", "SuccessCount", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorSelectors", "FailureCount", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorSelectors", "LastSuccessUtc", "TEXT", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorSelectors", "LastFailureUtc", "TEXT", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorSelectors", "IsActive", "INTEGER NOT NULL DEFAULT 1", cancellationToken);
+
+        await ExecuteAsync(connection, """
+            INSERT OR IGNORE INTO ConnectorSelectors
+                (SelectorId, ConnectorId, ProcessName, Purpose, SelectorJson, Confidence, SuccessCount, FailureCount, LastSuccessUtc, LastValidatedUtc, IsActive, CreatedAtUtc)
+            SELECT
+                SelectorId, 'whatsapp', 'WhatsApp', Purpose, SelectorJson, Confidence, SuccessCount, FailureCount, LastSuccessUtc, LastSuccessUtc, 1, CreatedAtUtc
+            FROM WhatsAppSelectors;
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(10, "Phase-9 unified selectors and reliability", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration11Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 11: Phase-9.5 evidence-based reliability");
+
+        await TryAddColumnAsync(connection, "ConnectorValidationResults", "EvidenceJson", "TEXT", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorValidationResults", "ProvenSuccess", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await TryAddColumnAsync(connection, "ConnectorValidationResults", "ClaimedSuccess", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await TryAddColumnAsync(connection, "WhatsAppConnectorAnalytics", "EvidenceJson", "TEXT", cancellationToken);
+        await TryAddColumnAsync(connection, "WhatsAppConnectorAnalytics", "ProvenSuccess", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await TryAddColumnAsync(connection, "WhatsAppConnectorAnalytics", "ClaimedSuccess", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS ManualValidationSessions (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                SessionId TEXT NOT NULL UNIQUE,
+                RunId TEXT,
+                OperatorMessageRead INTEGER NOT NULL DEFAULT 0,
+                OperatorInputFound INTEGER NOT NULL DEFAULT 0,
+                OperatorTextInserted INTEGER NOT NULL DEFAULT 0,
+                OperatorMessageSent INTEGER NOT NULL DEFAULT 0,
+                OperatorVerificationPassed INTEGER NOT NULL DEFAULT 0,
+                SystemMessageRead INTEGER NOT NULL DEFAULT 0,
+                SystemInputFound INTEGER NOT NULL DEFAULT 0,
+                SystemTextInserted INTEGER NOT NULL DEFAULT 0,
+                SystemMessageSent INTEGER NOT NULL DEFAULT 0,
+                SystemVerificationPassed INTEGER NOT NULL DEFAULT 0,
+                DiscrepancyJson TEXT NOT NULL DEFAULT '[]',
+                Summary TEXT NOT NULL DEFAULT '',
+                CreatedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ManualValidationSessions_Created ON ManualValidationSessions(CreatedAtUtc DESC);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(11, "Phase-9.5 evidence-based reliability", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration12Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 12: Phase-9.6 send verification and message tracking");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS MessageTrackingRecords (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                TrackingId TEXT NOT NULL UNIQUE,
+                ExecutionId TEXT NOT NULL,
+                RunId TEXT,
+                MessageText TEXT NOT NULL DEFAULT '',
+                ChatFingerprintJson TEXT NOT NULL DEFAULT '{}',
+                SendMethod TEXT NOT NULL DEFAULT '',
+                SentUtc TEXT,
+                VerifiedUtc TEXT,
+                VerificationConfidence REAL NOT NULL DEFAULT 0,
+                ProvenSend INTEGER NOT NULL DEFAULT 0,
+                ProvenVerify INTEGER NOT NULL DEFAULT 0,
+                EvidenceJson TEXT NOT NULL DEFAULT '{}',
+                CreatedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_MessageTracking_Execution ON MessageTrackingRecords(ExecutionId);
+            CREATE INDEX IF NOT EXISTS IX_MessageTracking_Created ON MessageTrackingRecords(CreatedAtUtc DESC);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await TryAddColumnAsync(connection, "WhatsAppConnectorAnalytics", "SendMethod", "TEXT", cancellationToken);
+        await TryAddColumnAsync(connection, "WhatsAppConnectorAnalytics", "ExecutionId", "TEXT", cancellationToken);
+
+        await _schemaVersion.SetVersionAsync(12, "Phase-9.6 send verification and message tracking", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration13Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 13: Phase-9A OCR intelligence snapshots");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS OcrSnapshots (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                SnapshotId TEXT NOT NULL UNIQUE,
+                ImagePath TEXT NOT NULL,
+                RecognizedText TEXT NOT NULL DEFAULT '',
+                Confidence REAL NOT NULL DEFAULT 0,
+                ChatName TEXT NOT NULL DEFAULT '',
+                WindowHandle INTEGER NOT NULL DEFAULT 0,
+                CapturedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_OcrSnapshots_Captured ON OcrSnapshots(CapturedAtUtc DESC);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(13, "Phase-9A OCR intelligence snapshots", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration14Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 14: Phase-9D.1 conversation reply analytics");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS ConversationReplyAnalytics (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                EventId TEXT NOT NULL UNIQUE,
+                ChatName TEXT NOT NULL,
+                EventType TEXT NOT NULL,
+                OriginalReply TEXT,
+                FinalReply TEXT,
+                LatestMessage TEXT,
+                Intent TEXT,
+                IsDuplicate INTEGER NOT NULL DEFAULT 0,
+                RecordedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_ConversationReplyAnalytics_Recorded ON ConversationReplyAnalytics(RecordedAtUtc DESC);
+            CREATE INDEX IF NOT EXISTS IX_ConversationReplyAnalytics_EventType ON ConversationReplyAnalytics(EventType);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(14, "Phase-9D.1 conversation reply analytics", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration15Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 15: Phase-9D.2A AI execution traces");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS AiExecutionTraces (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                TraceId TEXT NOT NULL UNIQUE,
+                OperationType TEXT NOT NULL,
+                ChatName TEXT,
+                TimestampUtc TEXT NOT NULL,
+                ProviderRequested TEXT NOT NULL DEFAULT '',
+                ProviderUsed TEXT NOT NULL DEFAULT '',
+                ModelRequested TEXT NOT NULL DEFAULT '',
+                ModelUsed TEXT NOT NULL DEFAULT '',
+                RequestSucceeded INTEGER NOT NULL DEFAULT 0,
+                FailureReason TEXT,
+                RetryCount INTEGER NOT NULL DEFAULT 0,
+                RequestTokens INTEGER NOT NULL DEFAULT 0,
+                ResponseTokens INTEGER NOT NULL DEFAULT 0,
+                DurationMs REAL NOT NULL DEFAULT 0,
+                SystemPrompt TEXT,
+                UserPrompt TEXT,
+                ConversationHistory TEXT,
+                MemorySnapshot TEXT,
+                Topic TEXT,
+                CommitmentsJson TEXT,
+                QuestionsJson TEXT,
+                ActionItemsJson TEXT,
+                PromptSizeChars INTEGER NOT NULL DEFAULT 0,
+                PromptSizeTokens INTEGER NOT NULL DEFAULT 0,
+                RawResponse TEXT,
+                ProcessedResponse TEXT,
+                ReplySource TEXT NOT NULL DEFAULT '',
+                SelectionReason TEXT,
+                ContextValidationJson TEXT
+            );
+            CREATE INDEX IF NOT EXISTS IX_AiExecutionTraces_Timestamp ON AiExecutionTraces(TimestampUtc DESC);
+            CREATE INDEX IF NOT EXISTS IX_AiExecutionTraces_Operation ON AiExecutionTraces(OperationType);
+            CREATE INDEX IF NOT EXISTS IX_AiExecutionTraces_Source ON AiExecutionTraces(ReplySource);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(15, "Phase-9D.2A AI execution traces", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task TryAddColumnAsync(SqliteConnection connection, string table, string column, string definition, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ExecuteAsync(connection, $"ALTER TABLE {table} ADD COLUMN {column} {definition};", cancellationToken).ConfigureAwait(false);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase))
+        {
+            // Column already exists.
+        }
     }
 
     private static async Task ExecuteAsync(SqliteConnection connection, string sql, CancellationToken cancellationToken)

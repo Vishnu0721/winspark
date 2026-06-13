@@ -10,6 +10,7 @@ public sealed class IntentProcessingResult
     public string? ErrorMessage { get; init; }
     public bool RequiresUserApproval { get; init; } = true;
     public DraftAutomationRule? DraftRule { get; init; }
+    public string? AiReasoning { get; init; }
 }
 
 public sealed class DraftAutomationRule

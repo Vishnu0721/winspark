@@ -98,7 +98,7 @@ public sealed class WorkflowDetectionEngine : IWorkflowDetectionEngine
             {
                 WorkflowId = s.WorkflowId,
                 Name = s.Name,
-                Steps = JsonSerializer.Deserialize<List<string>>(s.StepsJson) ?? [],
+                Steps = Domain.Utilities.JsonStringListParser.Parse(s.StepsJson),
                 OccurrenceCount = s.OccurrenceCount,
                 Confidence = s.Confidence,
                 LastDetectedAtUtc = s.LastDetectedAtUtc,
