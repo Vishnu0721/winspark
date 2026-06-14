@@ -1,0 +1,420 @@
+using WinSpark.AI.Agents.Communication;
+using WinSpark.Domain.Models.Vision;
+using WinSpark.Infrastructure.Connectors.WhatsApp;
+
+namespace WinSpark.Tests.Connectors;
+
+public sealed class WhatsAppUnreadChatListParserTests
+{
+    [Fact]
+    public void ParseRelaxedFromText_FindsInlineUnreadRows()
+    {
+        const string text = """
+            Chats
+            4
+            Pravallika 3
+            KTC JOBS 1
+            """;
+
+        var summary = WhatsAppUnreadChatListParser.ParseRelaxedFromText(text, 400, 800);
+
+        Assert.True(summary.Chats.Count >= 2);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Pravallika", StringComparison.OrdinalIgnoreCase) && c.UnreadCount == 3);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("KTC", StringComparison.OrdinalIgnoreCase) && c.UnreadCount == 1);
+    }
+
+    [Fact]
+    public void ParseRelaxedFromText_FindsBadgeOnNextLine()
+    {
+        const string text = """
+            Chats
+            Pravallika
+            3
+            """;
+
+        var summary = WhatsAppUnreadChatListParser.ParseRelaxedFromText(text, 400, 800);
+
+        Assert.Single(summary.Chats);
+        Assert.Equal(3, summary.Chats[0].UnreadCount);
+    }
+
+    [Fact]
+    public void ParseRelaxedFromText_RejectsTimeDigitsAsBadge()
+    {
+        const string text = """
+            APSSDC
+            12:56
+            56
+            """;
+
+        var summary = WhatsAppUnreadChatListParser.ParseRelaxedFromText(text, 400, 800);
+
+        Assert.DoesNotContain(summary.Chats, c => c.ChatName.Contains("APSSDC", StringComparison.OrdinalIgnoreCase) && c.UnreadCount == 56);
+    }
+
+    [Fact]
+    public void ParseFullWindow_FindsFourUnreadRows()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("4", 20, 78, 14, 14),
+            Line("Meta AI", 80, 150, 120, 20),
+            Line("1", 180, 152, 14, 14),
+            Line("Pravallika", 80, 220, 140, 20),
+            Line("1", 180, 222, 14, 14),
+            Line("KTC JOBS", 80, 290, 150, 20),
+            Line("4", 180, 292, 16, 16),
+            Line("NOVUS CLUB", 80, 360, 170, 20),
+            Line("1", 180, 362, 14, 14)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var badges = new List<WhatsAppGreenBadgeHit>
+        {
+            new() { CenterY = 160, UnreadCount = 1 },
+            new() { CenterY = 230, UnreadCount = 1 },
+            new() { CenterY = 300, UnreadCount = 4 },
+            new() { CenterY = 370, UnreadCount = 1 }
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, badges, navBadgeHint: 4);
+
+        Assert.Equal(4, summary.Chats.Count);
+        Assert.Equal(4, summary.UnreadChatCount);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Meta AI", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Pravallika", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("KTC", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("NOVUS", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ParseFullWindow_WithoutGreenBadges_DoesNotListOcrSidebarRows()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("1", 20, 78, 14, 14),
+            Line("Verse 1", 80, 150, 120, 20),
+            Line("1", 180, 152, 14, 14),
+            Line("4-1 CSE-A", 80, 220, 140, 20),
+            Line("1", 180, 222, 14, 14)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, visualBadges: null, navBadgeHint: 1);
+
+        Assert.Empty(summary.Chats);
+        Assert.Equal(1, summary.UnreadChatCount);
+    }
+
+    [Fact]
+    public void ParseFullWindow_RejectsTimeHourAsUnreadBadge()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("4", 20, 78, 14, 14),
+            Line("Infosys", 80, 500, 120, 20),
+            Line("11:26", 150, 498, 60, 18),
+            Line("11", 180, 500, 16, 16),
+            Line("Nithin", 80, 560, 120, 20),
+            Line("13:11", 150, 558, 60, 18),
+            Line("11", 180, 560, 16, 16)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height);
+
+        Assert.DoesNotContain(summary.Chats, c => c.ChatName.Contains("Infosys", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(summary.Chats, c => c.ChatName.Contains("Nithin", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void IsLikelyChatName_RejectsMessagePreviewNoise()
+    {
+        Assert.False(WhatsAppUnreadChatListParser.IsLikelyChatName("General"));
+        Assert.False(WhatsAppUnreadChatListParser.IsLikelyChatName("Photo"));
+    }
+
+    [Fact]
+    public void ParseFullWindow_UnreadChatCountMatchesNamedChatsNotInflated()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("4", 20, 78, 14, 14),
+            Line("Pravallika", 80, 218, 140, 20),
+            Line("Meta AI", 80, 288, 120, 20),
+            Line("KTC JOBS", 80, 358, 150, 20),
+            Line("NOVUS CLUB", 80, 428, 170, 20)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var badges = new List<WhatsAppGreenBadgeHit>
+        {
+            new() { CenterY = 228, UnreadCount = 2 },
+            new() { CenterY = 298, UnreadCount = 1 },
+            new() { CenterY = 368, UnreadCount = 4 },
+            new() { CenterY = 438, UnreadCount = 1 },
+            new() { CenterY = 508, UnreadCount = 1 },
+            new() { CenterY = 578, UnreadCount = 1 },
+            new() { CenterY = 648, UnreadCount = 1 },
+            new() { CenterY = 718, UnreadCount = 1 },
+            new() { CenterY = 788, UnreadCount = 1 }
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, badges, navBadgeHint: 4);
+
+        Assert.Equal(4, summary.UnreadChatCount);
+        Assert.Equal(4, summary.Chats.Count);
+        Assert.Equal(8, summary.TotalUnreadMessages);
+    }
+
+    [Fact]
+    public void ParseFullWindow_DoesNotInventUnreadRowFromOpenHeaderWhenSidebarEmpty()
+    {
+        const int width = 1200;
+        const int height = 900;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("1", 20, 78, 14, 14),
+            Line("Meta AI", 450, 28, 220, 24),
+            Line("Haha the struggle is real", 520, 420, 320, 20)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, visualBadges: null, navBadgeHint: 1);
+
+        Assert.Empty(summary.Chats);
+        Assert.Equal(1, summary.UnreadChatCount);
+    }
+
+    [Fact]
+    public void TryBuildOpenChatFallbackRow_UsesWindowTitleWhenProvided()
+    {
+        var row = WhatsAppUnreadChatListParser.TryBuildOpenChatFallbackRow([], 1000, 800, 1, "Pravallika");
+
+        Assert.NotNull(row);
+        Assert.Equal("Pravallika", row!.ChatName);
+        Assert.Equal(1, row.UnreadCount);
+    }
+
+    [Fact]
+    public void CleanChatName_RemovesTrailingTime()
+    {
+        var cleaned = WhatsAppUnreadChatListParser.CleanChatName("APSSDC 12:56");
+        Assert.Equal("APSSDC", cleaned);
+    }
+
+    [Fact]
+    public void ParseFullWindow_FindsChatNameInWiderSidebarColumn()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("1", 20, 78, 14, 14),
+            Line("Pravallika", 200, 220, 140, 20)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var badges = new List<WhatsAppGreenBadgeHit>
+        {
+            new() { CenterY = 230, UnreadCount = 1 }
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, badges, navBadgeHint: 1);
+
+        Assert.Single(summary.Chats);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Pravallika", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ParseFullWindow_GreenBadgeWithoutOcrDigitStillProducesNamedRow()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("1", 20, 78, 14, 14),
+            Line("KTC JOBS", 80, 220, 150, 20)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var badges = new List<WhatsAppGreenBadgeHit>
+        {
+            new() { CenterY = 230, UnreadCount = 1 }
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, badges, navBadgeHint: 1);
+
+        Assert.Single(summary.Chats);
+        Assert.Equal("KTC JOBS", summary.Chats[0].ChatName);
+        Assert.Equal(1, summary.Chats[0].UnreadCount);
+    }
+
+    [Fact]
+    public void ParseFullWindow_ExcludesOpenConversation()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("2", 20, 78, 14, 14),
+            Line("Meta AI", 80, 218, 120, 20),
+            Line("1", 200, 220, 14, 14),
+            Line("Pravallika", 80, 288, 140, 20),
+            Line("3", 200, 290, 14, 14)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var badges = new List<WhatsAppGreenBadgeHit>
+        {
+            new() { CenterX = 200, CenterY = 228, UnreadCount = 1 },
+            new() { CenterX = 200, CenterY = 298, UnreadCount = 3 }
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(
+            ocr, width, height, badges, navBadgeHint: 2, openChatName: "Meta AI");
+
+        Assert.Single(summary.Chats);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Pravallika", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(summary.Chats, c => c.ChatName.Contains("Meta AI", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void FindRowBadgeNearY_ReadsDigitBesideChatRow()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Pravallika", 80, 218, 140, 20),
+            Line("4", 200, 220, 14, 14)
+        };
+
+        var count = WhatsAppUnreadChatListParser.FindRowBadgeNearY(lines, width, height, centerY: 228);
+        Assert.Equal(4, count);
+    }
+
+    [Fact]
+    public void ParseFullWindow_WithFourBadgesAndLowNavHint_ReturnsAllVisibleChats()
+    {
+        const int width = 1000;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 90, 40, 18),
+            Line("7", 20, 78, 14, 14),
+            Line("Pravallika", 80, 218, 140, 20),
+            Line("Mosquitoo", 80, 288, 140, 20),
+            Line("Smart India", 80, 358, 150, 20),
+            Line("Discussions", 80, 378, 120, 18),
+            Line("APSSDC AW", 80, 428, 150, 20),
+            Line("General", 80, 448, 100, 18)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var badges = new List<WhatsAppGreenBadgeHit>
+        {
+            new() { CenterX = 200, CenterY = 228, UnreadCount = 4 },
+            new() { CenterX = 200, CenterY = 298, UnreadCount = 4 },
+            new() { CenterX = 200, CenterY = 368, UnreadCount = 1 },
+            new() { CenterX = 200, CenterY = 438, UnreadCount = 6 }
+        };
+
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, badges, navBadgeHint: 1);
+
+        Assert.Equal(4, summary.Chats.Count);
+        Assert.True(summary.UnreadChatCount >= 4);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Pravallika", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Mosquitoo", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Smart India", StringComparison.OrdinalIgnoreCase) ||
+                                              c.ChatName.Contains("Discussions", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("APSSDC", StringComparison.OrdinalIgnoreCase) ||
+                                              c.ChatName.Contains("General", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ExtractUnreadCount_ParsesParentheticalWhatsAppTitle()
+    {
+        Assert.Equal(4, CommunicationWindowParser.ExtractUnreadCount("(4) WhatsApp"));
+        Assert.Equal(4, CommunicationWindowParser.ExtractUnreadCount("Msedgewebview2 - (4) WhatsApp"));
+        Assert.Equal(5, CommunicationWindowParser.ExtractUnreadCount("(5 unread) WhatsApp"));
+    }
+
+    private static RecognizedTextLine Line(string text, int x, int y, int width, int height) =>
+        new()
+        {
+            Text = text,
+            Confidence = 80,
+            BoundingBox = new TextBoundingBox { X = x, Y = y, Width = width, Height = height }
+        };
+}

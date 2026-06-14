@@ -16,11 +16,20 @@ internal static class WhatsAppCaptureHandleResolver
         var ranked = RankWhatsAppHandles(preferredHandle).ToList();
         foreach (var (handle, _) in ranked)
         {
-            if (TryGetScreenBounds(handle, out _, out var w, out var h) && w >= 100 && h >= 100)
+            if (IsResolvableHandle(handle))
                 return handle;
         }
 
-        return ranked.FirstOrDefault().Handle;
+        if (preferredHandle is > 0 && IsResolvableHandle(preferredHandle.Value))
+            return preferredHandle.Value;
+
+        return ranked.Count > 0 ? ranked[0].Handle : 0;
+    }
+
+    public static bool TryResolve(long? preferredHandle, out long handle)
+    {
+        handle = Resolve(preferredHandle);
+        return handle > 0;
     }
 
     public static long GetMainWindowHandle()
@@ -29,16 +38,21 @@ internal static class WhatsAppCaptureHandleResolver
         if (best > 0)
             return best;
 
-        try
+        foreach (var proc in GetWhatsAppProcesses())
         {
-            var proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
-            var main = proc?.MainWindowHandle.ToInt64() ?? 0;
-            return IsAuxiliaryHandle(main) ? 0 : main;
+            try
+            {
+                var main = proc.MainWindowHandle.ToInt64();
+                if (IsUsableCaptureHandle(main))
+                    return main;
+            }
+            catch
+            {
+                // Best-effort.
+            }
         }
-        catch
-        {
-            return 0;
-        }
+
+        return 0;
     }
 
     public static bool IsAuxiliaryHandle(long windowHandle)
@@ -58,10 +72,16 @@ internal static class WhatsAppCaptureHandleResolver
             if (handle <= 0 || IsAuxiliaryHandle(handle))
                 return;
 
-            if (!TryGetScreenBounds(handle, out NativeMethods.RECT _, out var w, out var h) || w < 100 || h < 100)
+            if (!WindowActionNativeMethods.IsWindow(new IntPtr(handle)))
                 return;
 
-            var score = bonus + WhatsAppWindowTitles.ScoreChatWindow(GetWindowTitle(handle)) + (w * h / 1000);
+            var isMinimized = NativeMethods.IsIconic(new IntPtr(handle));
+            var hasBounds = TryGetScreenBounds(handle, out NativeMethods.RECT _, out var w, out var h) && w >= 100 && h >= 100;
+            if (!hasBounds && !isMinimized)
+                return;
+
+            var sizeScore = hasBounds ? w * h / 1000 : isMinimized ? 250 : 0;
+            var score = bonus + WhatsAppWindowTitles.ScoreChatWindow(GetWindowTitle(handle)) + sizeScore;
             if (!results.TryGetValue(handle, out var existing) || score > existing)
                 results[handle] = score;
         }
@@ -72,17 +92,17 @@ internal static class WhatsAppCaptureHandleResolver
         if (preferredHandle is > 0)
             Consider(preferredHandle.Value, 8_000);
 
-        try
+        foreach (var proc in GetWhatsAppProcesses())
         {
-            foreach (var proc in Process.GetProcessesByName("WhatsApp"))
+            try
             {
                 if (proc.MainWindowHandle != IntPtr.Zero)
                     Consider(proc.MainWindowHandle.ToInt64(), 7_000);
             }
-        }
-        catch
-        {
-            // Best-effort.
+            catch
+            {
+                // Best-effort.
+            }
         }
 
         return results
@@ -92,12 +112,19 @@ internal static class WhatsAppCaptureHandleResolver
 
     public static long FindBestWhatsAppWindow()
     {
+        var visible = FindBestWhatsAppWindow(requireVisible: true);
+        return visible > 0 ? visible : FindBestWhatsAppWindow(requireVisible: false);
+    }
+
+    private static long FindBestWhatsAppWindow(bool requireVisible)
+    {
         long bestHandle = 0;
         var bestScore = int.MinValue;
+        var whatsAppPids = GetWhatsAppProcessIds();
 
         NativeMethods.EnumWindows((hWnd, _) =>
         {
-            if (!NativeMethods.IsWindowVisible(hWnd))
+            if (requireVisible && !NativeMethods.IsWindowVisible(hWnd))
                 return true;
 
             NativeMethods.GetWindowThreadProcessId(hWnd, out var pid);
@@ -114,17 +141,38 @@ internal static class WhatsAppCaptureHandleResolver
                 return true;
             }
 
-            if (!processName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
+            var title = GetWindowTitle(hWnd.ToInt64());
+            var isWhatsAppProcess = processName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) ||
+                                    whatsAppPids.Contains((int)pid);
+            var isWhatsAppShell = processName.Contains("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) &&
+                                  title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase);
+            var isWhatsAppHost = title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
+                                 !WhatsAppWindowTitles.IsAuxiliary(title);
+
+            if (!isWhatsAppProcess && !isWhatsAppShell && !isWhatsAppHost)
                 return true;
 
             var handle = hWnd.ToInt64();
-            if (IsAuxiliaryHandle(handle))
+            if (IsAuxiliaryHandle(handle) && !isWhatsAppShell && !isWhatsAppHost)
                 return true;
 
+            var isMinimized = NativeMethods.IsIconic(hWnd);
             if (!TryGetScreenBounds(handle, out NativeMethods.RECT _, out var w, out var h) || w < 100 || h < 100)
-                return true;
+            {
+                if (!isMinimized)
+                    return true;
+                w = 800;
+                h = 600;
+            }
 
-            var score = WhatsAppWindowTitles.ScoreChatWindow(GetWindowTitle(handle)) + (w * h / 1000);
+            var score = WhatsAppWindowTitles.ScoreChatWindow(title) + (w * h / 1000);
+            if (isWhatsAppShell)
+                score += 500;
+            if (string.IsNullOrWhiteSpace(title) && w >= 400 && h >= 400)
+                score += 300;
+            if (!requireVisible)
+                score -= 500;
+
             if (score > bestScore)
             {
                 bestScore = score;
@@ -135,6 +183,30 @@ internal static class WhatsAppCaptureHandleResolver
         }, IntPtr.Zero);
 
         return bestHandle;
+    }
+
+    public static bool IsResolvableHandle(long windowHandle)
+    {
+        if (windowHandle <= 0)
+            return false;
+
+        var handle = new IntPtr(windowHandle);
+        if (!WindowActionNativeMethods.IsWindow(handle))
+            return false;
+
+        return !IsAuxiliaryHandle(windowHandle);
+    }
+
+    public static bool IsUsableCaptureHandle(long windowHandle)
+    {
+        if (!IsResolvableHandle(windowHandle))
+            return false;
+
+        var handle = new IntPtr(windowHandle);
+        if (NativeMethods.IsIconic(handle))
+            return true;
+
+        return TryGetScreenBounds(windowHandle, out _, out var w, out var h) && w >= 100 && h >= 100;
     }
 
     public static bool TryGetScreenBounds(long windowHandle, out NativeMethods.RECT screenRect, out int width, out int height)
@@ -178,6 +250,77 @@ internal static class WhatsAppCaptureHandleResolver
             Bottom = topLeft.Y + height
         };
         return true;
+    }
+
+    private static HashSet<int> GetWhatsAppProcessIds()
+    {
+        var ids = new HashSet<int>();
+        foreach (var proc in GetWhatsAppProcesses())
+        {
+            try
+            {
+                ids.Add(proc.Id);
+            }
+            catch
+            {
+                // Best-effort.
+            }
+        }
+
+        return ids;
+    }
+
+    private static IEnumerable<Process> GetWhatsAppProcesses()
+    {
+        var seen = new HashSet<int>();
+        foreach (var name in new[] { "WhatsApp", "WhatsApp.Root" })
+        {
+            Process[] processes;
+            try
+            {
+                processes = Process.GetProcessesByName(name);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var proc in processes)
+            {
+                if (seen.Add(proc.Id))
+                    yield return proc;
+            }
+        }
+
+        Process[] all;
+        try
+        {
+            all = Process.GetProcesses();
+        }
+        catch
+        {
+            yield break;
+        }
+
+        foreach (var proc in all)
+        {
+            Process? candidate = null;
+            try
+            {
+                if (!proc.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (seen.Add(proc.Id))
+                    candidate = proc;
+            }
+            catch
+            {
+                // Access denied for some processes.
+            }
+
+            if (candidate is not null)
+                yield return candidate;
+        }
     }
 
     private static string GetWindowTitle(long windowHandle)

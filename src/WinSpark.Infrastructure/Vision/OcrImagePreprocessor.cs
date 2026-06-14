@@ -9,6 +9,32 @@ public static class OcrImagePreprocessor
     private const int MaxDimension = 1400;
     private const int FullPipelinePixelLimit = 350_000;
 
+    /// <summary>Upscale small badge crops without grayscale — keeps green badge digits readable.</summary>
+    public static byte[] PreprocessColorBadgeCrop(byte[] imageBytes)
+    {
+        if (imageBytes.Length == 0)
+            return imageBytes;
+
+        try
+        {
+            using var input = new MemoryStream(imageBytes);
+            using var bitmap = new Bitmap(input);
+            var targetW = Math.Max(bitmap.Width * 3, 48);
+            var targetH = Math.Max(bitmap.Height * 3, 48);
+            var result = new Bitmap(targetW, targetH, PixelFormat.Format24bppRgb);
+            using var g = Graphics.FromImage(result);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(bitmap, 0, 0, targetW, targetH);
+            using var output = new MemoryStream();
+            result.Save(output, ImageFormat.Png);
+            return output.ToArray();
+        }
+        catch
+        {
+            return imageBytes;
+        }
+    }
+
     public static byte[] Preprocess(byte[] imageBytes)
     {
         if (imageBytes.Length == 0)

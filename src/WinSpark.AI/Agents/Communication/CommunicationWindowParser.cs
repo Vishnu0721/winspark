@@ -19,7 +19,10 @@ public static class CommunicationWindowParser
             @"\((\d+)\s+unread\)",
             @"\((\d+)\s+new(?:\s+messages?)?\)",
             @"\((\d+)\s+messages?\)",
-            @"(\d+)\s+unread\b"
+            @"(\d+)\s+unread\b",
+            @"\((\d+)\)\s*(?:WhatsApp\b|unread\b|$)",
+            @"\((\d+)\)(?:\s*[-–—|]\s*)?(?:WhatsApp\b|$)",
+            @"\((\d+)\)\s*$"
         };
 
         foreach (var pattern in patterns)

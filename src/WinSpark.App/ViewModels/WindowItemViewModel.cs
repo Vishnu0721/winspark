@@ -10,6 +10,8 @@ public partial class WindowItemViewModel : ObservableObject
     public long Handle { get; }
 
     [ObservableProperty] private string _title;
+    [ObservableProperty] private string _displayLabel;
+    [ObservableProperty] private string _displayTitle;
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private long _memoryBytes;
     [ObservableProperty] private double _cpuPercent;
@@ -26,12 +28,14 @@ public partial class WindowItemViewModel : ObservableObject
     public string CpuDisplay => $"{CpuPercent:F1}%";
     public string StartTimeDisplay => StartTimeUtc?.ToLocalTime().ToString("g") ?? "N/A";
     public string StateDisplay => WindowState.ToString();
-    public string ActiveDisplay => IsActive ? "Yes" : "No";
+    public string ActiveDisplay => IsActive ? "Active" : "Running";
 
-    public WindowItemViewModel(WindowInfo window, ImageSource? icon = null)
+    public WindowItemViewModel(WindowInfo window, ImageSource? icon, string displayLabel, string displayTitle)
     {
         Handle = window.Handle;
         _title = window.Title;
+        _displayLabel = displayLabel;
+        _displayTitle = displayTitle;
         ProcessName = window.ProcessName;
         FriendlyName = window.FriendlyName;
         ProcessId = window.ProcessId;
@@ -44,9 +48,11 @@ public partial class WindowItemViewModel : ObservableObject
         Icon = icon;
     }
 
-    public void UpdateFrom(WindowInfo window)
+    public void UpdateFrom(WindowInfo window, string displayLabel, string displayTitle)
     {
         Title = window.Title;
+        DisplayLabel = displayLabel;
+        DisplayTitle = displayTitle;
         IsActive = window.IsActive;
         MemoryBytes = window.MemoryBytes;
         CpuPercent = window.CpuPercent;

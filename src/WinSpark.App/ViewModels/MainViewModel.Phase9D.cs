@@ -41,8 +41,33 @@ public partial class MainViewModel
     [ObservableProperty] private string _whatsAppAnalyzePipelineTrace = string.Empty;
     [ObservableProperty] private string _whatsAppAnalyzePipelineSummary = string.Empty;
 
-    partial void OnWhatsAppLatestMessageChanged(string value) =>
+    partial void OnWhatsAppLatestMessageChanged(string value)
+    {
         WhatsAppLatestMessagePreview = WhatsAppOcrQualityHelper.TruncateForDisplay(value, 200);
+        NotifyWhatsAppUnreadListUiChanged();
+    }
+
+    partial void OnWhatsAppDraftReplyTextChanged(string value)
+    {
+        NotifyWhatsAppUnreadListUiChanged();
+        InsertWhatsAppDraftReplyCommand.NotifyCanExecuteChanged();
+        ApproveAndSendWhatsAppReplyCommand.NotifyCanExecuteChanged();
+
+        if (string.IsNullOrWhiteSpace(_originalSuggestedReply) ||
+            string.Equals(value, _originalSuggestedReply, StringComparison.Ordinal))
+            return;
+
+        _ = RecordDraftEditedIfNeededAsync();
+    }
+
+    partial void OnIsAnalyzingWhatsAppConversationChanged(bool value)
+    {
+        InsertWhatsAppDraftReplyCommand.NotifyCanExecuteChanged();
+        ApproveAndSendWhatsAppReplyCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool CanUseWhatsAppDraftCommands() =>
+        !string.IsNullOrWhiteSpace(WhatsAppDraftReplyText) && !IsAnalyzingWhatsAppConversation;
 
     public ObservableCollection<ConversationActionItemViewModel> WhatsAppExtractedActions { get; } = [];
     public ObservableCollection<ConversationAutomationSuggestionViewModel> WhatsAppAutomationSuggestions { get; } = [];
@@ -60,15 +85,17 @@ public partial class MainViewModel
 
     [RelayCommand]
     private Task AnalyzeWhatsAppConversationAsync() =>
-        RunSafeAsync(AnalyzeWhatsAppConversationCoreAsync, msg => WhatsAppIntelligenceStatus = msg, "WhatsApp conversation analysis");
+        RunSafeAsync(() => AnalyzeWhatsAppConversationCoreAsync(), msg => WhatsAppIntelligenceStatus = msg, "WhatsApp conversation analysis");
 
-    private async Task AnalyzeWhatsAppConversationCoreAsync()
+    private async Task AnalyzeWhatsAppConversationCoreAsync(string? explicitChatId = null)
     {
         var trace = new AnalyzePipelineTrace();
         await _dispatcher.InvokeAsync(() => IsAnalyzingWhatsAppConversation = true);
         try
         {
-            var chatId = GetCurrentWhatsAppChatId();
+            var chatId = !string.IsNullOrWhiteSpace(explicitChatId)
+                ? explicitChatId
+                : GetCurrentWhatsAppChatId();
             var captureHandle = ResolveSelectedWhatsAppHandle();
             await _dispatcher.InvokeAsync(() => WhatsAppChatName = chatId);
 
@@ -308,6 +335,9 @@ public partial class MainViewModel
                     session.LatestMessage,
                     bundle.Analysis.Intent);
                 var (emergencyOk, emergencyFail) = ReplyGenerationService.ValidateReplyBody(emergency, session.LatestMessage);
+                if (!emergencyOk)
+                    (emergencyOk, emergencyFail) = ReplyGenerationService.ValidateReplyBody(emergency);
+
                 if (emergencyOk)
                 {
                     replyBody = emergency;
@@ -473,7 +503,7 @@ public partial class MainViewModel
                 $"Generated {summary.TotalGenerated} | Approved {summary.ApprovalRate:P0} | Edited {summary.EditRate:P0} | Rejected {summary.RejectRate:P0} | Duplicates {summary.DuplicateRate:P0}");
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanUseWhatsAppDraftCommands))]
     private Task InsertWhatsAppDraftReplyAsync() =>
         RunSafeAsync(InsertWhatsAppDraftReplyCoreAsync, msg => WhatsAppIntelligenceStatus = msg, "Insert draft reply");
 
@@ -503,7 +533,7 @@ public partial class MainViewModel
                 : $"Insert failed: {result.Message}");
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanUseWhatsAppDraftCommands))]
     private Task ApproveAndSendWhatsAppReplyAsync() =>
         RunSafeAsync(ApproveAndSendWhatsAppReplyCoreAsync, msg => WhatsAppIntelligenceStatus = msg, "Approve and send reply");
 
@@ -566,6 +596,9 @@ public partial class MainViewModel
                 ? $"Reply sent and verified at {DateTime.Now:HH:mm:ss}."
                 : $"Unverified — {send.Status}";
         });
+
+        if (send.Sent)
+            await ContinueWhatsAppAutoLoopAfterSendAsync().ConfigureAwait(false);
     }
 
     [RelayCommand]
@@ -597,15 +630,6 @@ public partial class MainViewModel
             });
             await RefreshReplyAnalyticsSummaryAsync().ConfigureAwait(false);
         }, msg => WhatsAppIntelligenceStatus = msg, "Reject draft");
-
-    partial void OnWhatsAppDraftReplyTextChanged(string value)
-    {
-        if (string.IsNullOrWhiteSpace(_originalSuggestedReply) ||
-            string.Equals(value, _originalSuggestedReply, StringComparison.Ordinal))
-            return;
-
-        _ = RecordDraftEditedIfNeededAsync();
-    }
 
     private bool _draftEditRecorded;
 

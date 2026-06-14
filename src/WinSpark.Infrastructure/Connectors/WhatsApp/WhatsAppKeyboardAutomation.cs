@@ -110,6 +110,16 @@ internal static class WhatsAppKeyboardAutomation
         return true;
     }
 
+    internal static void SendSelectAll(long windowHandle)
+    {
+        _ = windowHandle;
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x41);
+    }
+
+    internal static bool SendUnicodeTextPublic(string text) => SendUnicodeText(text);
+
+    internal static void SendVirtualKeyPublic(ushort virtualKey) => SendVirtualKey(virtualKey);
+
     private static string GetWindowTitle(long windowHandle)
     {
         var handle = new IntPtr(windowHandle);
@@ -125,7 +135,7 @@ internal static class WhatsAppKeyboardAutomation
         return builder.ToString();
     }
 
-    private static void CapturePostSendEvidence(long windowHandle)
+    internal static void CapturePostSendEvidence(long windowHandle)
     {
         var trace = WhatsAppOperationTrace.Instance;
         trace.PostSendTitle = GetWindowTitle(windowHandle);

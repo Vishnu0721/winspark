@@ -151,6 +151,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IWhatsAppConversationSessionService whatsAppConversationSession,
         IWhatsAppCaptureValidationService whatsAppCaptureValidationService,
         IWhatsAppSendValidationService whatsAppSendValidationService,
+        IWhatsAppChatSwitcher whatsAppChatSwitcher,
+        IWhatsAppSidebarScanner whatsAppSidebarScanner,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -186,6 +188,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         InitializePhase9D2(whatsAppMonitorService, whatsAppSendService, commitmentTracker, conversationTopicTracker, conversationStateService);
         InitializePhase9D3(conversationCertificationService);
         InitializePhase9E(whatsAppConversationPipeline, whatsAppConversationSession, whatsAppCaptureValidationService, whatsAppSendValidationService);
+        InitializeWhatsAppMonitoring(whatsAppChatSwitcher, whatsAppSidebarScanner);
+        InitializeAppearance(settingsRepository);
+        InitializePassiveMonitoring();
 
         _discoveryEngine.SnapshotUpdated += OnSnapshotUpdated;
         _eventEngine.EventDetected += OnEventDetected;
@@ -200,10 +205,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _ = InitializeAsync();
     }
 
+    private bool _appearanceInitialized;
+
+    public async Task EnsureAppearanceInitializedAsync()
+    {
+        if (_appearanceInitialized)
+            return;
+
+        await InitializeAppearanceAsync().ConfigureAwait(false);
+        _appearanceInitialized = true;
+    }
+
     private async Task InitializeAsync()
     {
         try
         {
+            await EnsureAppearanceInitializedAsync().ConfigureAwait(false);
+
             var existingEvents = await _eventEngine.GetRecentEventsAsync(100).ConfigureAwait(false);
             await _dispatcher.InvokeAsync(() =>
             {
@@ -295,6 +313,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             StatusMessage = $"Monitoring {TotalWindowCount} windows across {Applications.Count} applications";
 
             RestoreSelectionAfterSnapshot();
+            SyncActiveWindowsList();
+            FollowForegroundIfAllowed(snapshot);
+            OnPropertyChanged(nameof(ShowSelectedWindowActiveIndicator));
+            OnPropertyChanged(nameof(ObservationPanelSubtitle));
         }
         finally
         {
@@ -326,11 +348,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (_pinnedWindowHandle is long handle)
         {
-            var window = SelectedApplicationWindows.FirstOrDefault(w => w.Handle == handle)
-                         ?? SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
-                         ?? SelectedApplicationWindows.FirstOrDefault();
+            var window = ActiveWindows.FirstOrDefault(w => w.Handle == handle)
+                         ?? SelectedApplicationWindows.FirstOrDefault(w => w.Handle == handle);
             if (window is not null && !ReferenceEquals(SelectedWindow, window))
-                SelectedWindow = window;
+            {
+                _suppressSelectionSideEffects = true;
+                try
+                {
+                    SelectedWindow = window;
+                }
+                finally
+                {
+                    _suppressSelectionSideEffects = false;
+                }
+            }
         }
     }
 
@@ -349,23 +380,46 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         SyncSelectedWindowsList(value);
 
-        var active = SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
-                     ?? SelectedApplicationWindows.FirstOrDefault();
-        if (active is not null && !ReferenceEquals(SelectedWindow, active))
-            SelectedWindow = active;
-
-        _ = LoadProfileForSelectedAppAsync();
-        _ = RefreshApplicationIntelligenceDebouncedAsync(force: true);
+        if (SelectedWindow is null ||
+            !string.Equals(SelectedWindow.ProcessName, value.ProcessName, StringComparison.OrdinalIgnoreCase))
+        {
+            var active = SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
+                         ?? SelectedApplicationWindows.FirstOrDefault();
+            if (active is not null && !ReferenceEquals(SelectedWindow, active))
+                SelectedWindow = active;
+        }
     }
 
     partial void OnSelectedWindowChanged(WindowItemViewModel? value)
     {
         _pinnedWindowHandle = value?.Handle;
+        OnPropertyChanged(nameof(SelectedWindowDisplayTitle));
+        OnPropertyChanged(nameof(ObservationPanelSubtitle));
+        OnPropertyChanged(nameof(HasSelectedWindow));
+        OnPropertyChanged(nameof(ShowSelectedWindowActiveIndicator));
         if (_suppressSelectionSideEffects)
             return;
 
         if (value is not null)
-            _ = AnalyzeSelectedWindowAsync();
+        {
+            var app = Applications.FirstOrDefault(a =>
+                string.Equals(a.ProcessName, value.ProcessName, StringComparison.OrdinalIgnoreCase));
+            if (app is not null && !ReferenceEquals(SelectedApplication, app))
+            {
+                _suppressSelectionSideEffects = true;
+                try
+                {
+                    SelectedApplication = app;
+                }
+                finally
+                {
+                    _suppressSelectionSideEffects = false;
+                }
+            }
+
+            PinObservationToUserSelection();
+            RunSelectionSideEffects();
+        }
         else
         {
             CancelWindowAnalysis();
@@ -517,6 +571,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 Events.RemoveAt(Events.Count - 1);
         });
 
+        if (evt.EventType == EventTypeKind.WindowActivated)
+            OnWindowActivatedEvent(evt);
+
         if (IsWhatsAppActivityEvent(evt))
             _ = HandleWhatsAppActivityAsync();
     }
@@ -528,43 +585,74 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task HandleWhatsAppActivityAsync()
     {
+        if (ShouldSuppressWhatsAppActivityHandling() || IsWhatsAppForegroundScanActive)
+            return;
+
+        if (DateTime.UtcNow - _lastWhatsAppActivityHandledUtc < TimeSpan.FromSeconds(8))
+            return;
+
+        _lastWhatsAppActivityHandledUtc = DateTime.UtcNow;
+
         try
         {
-            await RunBackgroundIntelRefreshSafeAsync().ConfigureAwait(false);
+            if (_cachedWhatsAppUnread?.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true)
+                ClearStaleWhatsAppUnreadCache();
+
+            await EnsureWhatsAppDiscoveryAsync().ConfigureAwait(false);
             await RefreshCommunicationMessagesAsync().ConfigureAwait(false);
 
             var context = await _communicationManager.ExtractContextForProcessAsync("WhatsApp").ConfigureAwait(false);
             if (context is null)
+            {
+                await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: false).ConfigureAwait(false);
+                NotifyWhatsAppAutoLoopActivity();
                 return;
+            }
 
             var preview = context.Properties.TryGetValue("lastMessagePreview", out var p) ? p : string.Empty;
             var shouldNotify = context.UnreadCount > _lastWhatsAppUnreadNotified ||
                                (!string.IsNullOrWhiteSpace(preview) &&
                                 !preview.Equals(_lastWhatsAppMessagePreview, StringComparison.Ordinal));
 
-            if (!shouldNotify)
-                return;
-
-            _lastWhatsAppUnreadNotified = Math.Max(_lastWhatsAppUnreadNotified, context.UnreadCount);
-            if (!string.IsNullOrWhiteSpace(preview))
-                _lastWhatsAppMessagePreview = preview;
-
-            var message = context.UnreadCount > 0
-                ? $"{context.UnreadCount} unread in {context.ConversationTitle}"
-                : !string.IsNullOrWhiteSpace(preview)
-                    ? $"{context.ConversationTitle}: {preview}"
-                    : $"Activity in {context.ConversationTitle}";
-
-            await _dispatcher.InvokeAsync(() =>
+            if (shouldNotify)
             {
-                new ToastContentBuilder()
-                    .AddText("WhatsApp")
-                    .AddText(message)
-                    .Show(toast => toast.ExpirationTime = DateTimeOffset.Now.AddMinutes(10));
+                _lastWhatsAppUnreadNotified = Math.Max(_lastWhatsAppUnreadNotified, context.UnreadCount);
+                if (!string.IsNullOrWhiteSpace(preview))
+                    _lastWhatsAppMessagePreview = preview;
 
-                ActiveCommunicationContext = context.Summary;
-                CommunicationsStatus = $"WhatsApp update at {DateTime.Now:HH:mm:ss}.";
-            });
+                var message = context.UnreadCount > 0
+                    ? $"{context.UnreadCount} unread in {context.ConversationTitle}"
+                    : !string.IsNullOrWhiteSpace(preview)
+                        ? $"{context.ConversationTitle}: {preview}"
+                        : $"Activity in {context.ConversationTitle}";
+
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    new ToastContentBuilder()
+                        .AddText("WhatsApp")
+                        .AddText(message)
+                        .Show(toast => toast.ExpirationTime = DateTimeOffset.Now.AddMinutes(10));
+
+                    ActiveCommunicationContext = context.Summary;
+                    CommunicationsStatus = $"WhatsApp update at {DateTime.Now:HH:mm:ss}.";
+                });
+            }
+
+            await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: false).ConfigureAwait(false);
+
+            var needsForegroundNames = _cachedWhatsAppUnread is { Chats.Count: 0 } &&
+                                       (_cachedWhatsAppUnread.UnreadChatCount > 0 || IsWhatsAppAutoLoopEnabled);
+            if (needsForegroundNames &&
+                DateTime.UtcNow - _lastWhatsAppActivityForegroundRefreshUtc > TimeSpan.FromSeconds(45))
+            {
+                _lastWhatsAppActivityForegroundRefreshUtc = DateTime.UtcNow;
+                using var scanGuard = BeginWhatsAppForegroundScanSuppression();
+                await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: true).ConfigureAwait(false);
+            }
+
+            NotifyWhatsAppAutoLoopActivity();
+            if (SelectedAppIsWhatsApp)
+                await TryAutoCaptureWhatsAppAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -582,5 +670,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CancelWindowAnalysis();
         _logRefreshLock.Dispose();
         _appIntelRefreshLock.Dispose();
+        StopWhatsAppAutoLoopTimer();
+        StopPassiveMonitoringTimer();
+        _whatsAppAutoLoopLock.Dispose();
     }
 }

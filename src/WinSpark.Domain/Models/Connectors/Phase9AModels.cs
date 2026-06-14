@@ -46,6 +46,8 @@ public sealed class VisualChatDetectionResult
 public sealed class UnreadBadgeDetectionResult
 {
     public int UnreadCount { get; init; }
+    public int UnreadChatCount { get; init; }
+    public IReadOnlyList<WhatsAppSidebarChatInfo> UnreadChats { get; init; } = [];
     public double UnreadConfidence { get; init; }
     public string Source { get; init; } = "OCR";
     public string RawText { get; init; } = string.Empty;

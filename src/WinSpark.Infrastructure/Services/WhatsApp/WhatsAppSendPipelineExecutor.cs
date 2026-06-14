@@ -5,6 +5,7 @@ using WinSpark.Domain.Interfaces.Automation;
 using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Models;
 using WinSpark.Domain.Models.AI;
+using WinSpark.Domain.Models.Connectors;
 using WinSpark.Infrastructure.Connectors.WhatsApp;
 using WinSpark.Infrastructure.Native;
 
@@ -66,8 +67,27 @@ public sealed class WhatsAppSendPipelineExecutor
         if (session.WindowHandle <= 0)
             return FailTrace(session, text, WhatsAppSendFailureReason.InvalidWindow, "Invalid session window handle");
 
+        var previousForeground = WhatsAppForegroundHelper.CaptureForegroundHandle();
         var traceBuilder = new SendTraceBuilder(session, text);
+        try
+        {
+            return await ExecuteInnerAsync(session, text, sendEnter, verifyAppearance, traceBuilder, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            WhatsAppForegroundHelper.TryRestoreForeground(previousForeground);
+        }
+    }
 
+    private async Task<WhatsAppSendPipelineResult> ExecuteInnerAsync(
+        WhatsAppConversationSession session,
+        string text,
+        bool sendEnter,
+        bool verifyAppearance,
+        SendTraceBuilder traceBuilder,
+        CancellationToken cancellationToken)
+    {
         var (focusOk, setFg, fgHandle) = await _staManager.InvokeAsync(
             () => WhatsAppSendFocusHelper.EnsureForeground(session.WindowHandle),
             cancellationToken).ConfigureAwait(false);
@@ -121,15 +141,25 @@ public sealed class WhatsAppSendPipelineExecutor
             return Complete(traceBuilder, WhatsAppSendFailureReason.EnterIgnored,
                 "EnterIgnored — compose still contains draft text after all send strategies");
 
-        var appearance = await _appearanceDetector.DetectAsync(session.ToWindowInfo(), text, cancellationToken).ConfigureAwait(false);
+        await _staManager.InvokeAsync(() =>
+        {
+            WhatsAppKeyboardAutomation.ScrollChatToBottom(session.WindowHandle);
+            WhatsAppKeyboardAutomation.CapturePostSendEvidence(session.WindowHandle);
+            if (composeEmpty && sendDelivered)
+                WhatsAppOperationTrace.Instance.SendEvidenceComplete = true;
+        }, cancellationToken).ConfigureAwait(false);
+
+        var appearance = await WaitForMessageAppearanceAsync(session.ToWindowInfo(), text, cancellationToken)
+            .ConfigureAwait(false);
         traceBuilder.SetMessageAppeared(appearance.Appeared, appearance.Confidence, appearance.MatchedText);
 
         var hybridVerified = false;
         var verifyDetail = string.Empty;
-        if (verifyAppearance && session.Fingerprint is not null)
+        if (verifyAppearance)
         {
+            var beforeFingerprint = session.Fingerprint ?? WhatsAppOperationTrace.Instance.BeforeFingerprint;
             var verify = await _hybridVerification.VerifyAsync(
-                session.ToWindowInfo(), text, session.Fingerprint, cancellationToken).ConfigureAwait(false);
+                session.ToWindowInfo(), text, beforeFingerprint, cancellationToken).ConfigureAwait(false);
             hybridVerified = verify.Verified;
             verifyDetail = verify.Reasoning;
             traceBuilder.SetVerification(true, hybridVerified, verifyDetail);
@@ -137,6 +167,12 @@ public sealed class WhatsAppSendPipelineExecutor
 
         var messageAppeared = appearance.Appeared;
         var hasEvidence = messageAppeared || hybridVerified;
+        if (!hasEvidence && composeEmpty && sendDelivered && WhatsAppOperationTrace.Instance.SendTriggered)
+        {
+            return CompleteSuccess(traceBuilder, true, sendDelivered, messageAppeared: false, verified: false,
+                $"Sent via {sendStrategy} — compose cleared after send (OCR could not confirm bubble; check WhatsApp)");
+        }
+
         if (!hasEvidence)
         {
             return Complete(traceBuilder, WhatsAppSendFailureReason.MessageNotAppeared,
@@ -148,6 +184,32 @@ public sealed class WhatsAppSendPipelineExecutor
             fullyVerified
                 ? $"Sent and verified via {sendStrategy} — {verifyDetail}"
                 : $"Sent via {sendStrategy} — message appeared in chat");
+    }
+
+    private async Task<MessageAppearanceResult> WaitForMessageAppearanceAsync(
+        WindowInfo window,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        MessageAppearanceResult? best = null;
+        int[] delaysMs = [400, 700, 1000, 1400, 1800];
+
+        foreach (var delay in delaysMs)
+        {
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            await _staManager.InvokeAsync(
+                () => WhatsAppKeyboardAutomation.ScrollChatToBottom(window.Handle),
+                cancellationToken).ConfigureAwait(false);
+
+            var result = await _appearanceDetector.DetectAsync(window, text, cancellationToken).ConfigureAwait(false);
+            if (result.Appeared)
+                return result;
+
+            if (best is null || result.Confidence > best.Confidence)
+                best = result;
+        }
+
+        return best ?? new MessageAppearanceResult();
     }
 
     private static (bool Success, string Strategy) InjectViaClipboard(long windowHandle, string text)
@@ -222,13 +284,19 @@ public sealed class WhatsAppSendPipelineExecutor
             if (!result.Ok)
                 continue;
 
-            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(750, cancellationToken).ConfigureAwait(false);
             var composeAfter = await _composeProbe.ProbeAsync(windowHandle, $"after-{name}", cancellationToken).ConfigureAwait(false);
             lastCompose = composeAfter;
             var cleared = WhatsAppSendTextMatcher.IsComposeEmpty(composeAfter.DetectedText, draftText) ||
                           WhatsAppSendTextMatcher.IsComposeEmpty(composeAfter.OcrText, draftText);
             if (cleared)
+            {
+                WhatsAppOperationTrace.Instance.SendTriggered = true;
+                WhatsAppOperationTrace.Instance.LastSendUtc = result.SentAt;
+                WhatsAppOperationTrace.Instance.SendMethod = name;
+                WhatsAppOperationTrace.Instance.SendEvidenceComplete = true;
                 return (true, name, result.SentAt, composeAfter, true);
+            }
         }
 
         return (false, string.Empty, null, lastCompose ?? new WhatsAppComposeProbe.ComposeProbeSnapshot(), false);
@@ -351,6 +419,7 @@ public sealed class WhatsAppSendPipelineExecutor
         WhatsAppOperationTrace.Instance.SendTriggered = true;
         WhatsAppOperationTrace.Instance.LastSendUtc = sentAt;
         WhatsAppOperationTrace.Instance.SendMethod = "KeyboardEnter";
+        WhatsAppOperationTrace.Instance.SendEvidenceComplete = true;
 
         return (keyDown, keyUp, focusedHandle, focusedClass, sentAt);
     }

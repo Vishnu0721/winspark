@@ -32,6 +32,7 @@ public static class ServiceCollectionExtensions
 
         services.TryAddSingleton<IUwpPackageResolver, UwpPackageResolver>();
         services.TryAddSingleton<IApplicationNameFormatter, ApplicationNameFormatter>();
+        services.TryAddSingleton<IWindowTitleFormatter, WindowTitleFormatter>();
         services.TryAddSingleton<ApplicationIconService>();
         services.TryAddSingleton<IPluginRegistry, PluginRegistry>();
         services.TryAddSingleton<PluginAssemblyLoader>();
@@ -102,6 +103,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IVisualFingerprintService, Connectors.WhatsApp.VisualFingerprintService>();
         services.TryAddSingleton<IMessageAppearanceDetector, Connectors.WhatsApp.MessageAppearanceDetector>();
         services.TryAddSingleton<IVisualChatDetector, Connectors.WhatsApp.VisualChatDetector>();
+        services.TryAddSingleton<IWhatsAppSidebarScanner, Connectors.WhatsApp.WhatsAppSidebarScanner>();
+        services.TryAddSingleton<IWhatsAppChatSwitcher, Connectors.WhatsApp.WhatsAppChatSwitcher>();
         services.TryAddSingleton<IUnreadBadgeDetector, Connectors.WhatsApp.UnreadBadgeDetector>();
         services.TryAddSingleton<IHybridVerificationService, Connectors.WhatsApp.HybridVerificationService>();
         services.TryAddSingleton<IOcrDiagnosticsService, Connectors.WhatsApp.OcrDiagnosticsService>();

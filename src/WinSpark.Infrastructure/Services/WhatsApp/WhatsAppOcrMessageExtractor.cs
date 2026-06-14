@@ -116,6 +116,30 @@ public sealed class WhatsAppOcrMessageExtractor
         bool waitForWebViewRender = true,
         bool requireForegroundFocus = true)
     {
+        var previousForeground = WhatsAppForegroundHelper.CaptureForegroundHandle();
+        try
+        {
+            return await CaptureCoreInnerAsync(
+                windowHandle,
+                validationOnly,
+                cancellationToken,
+                waitForWebViewRender,
+                requireForegroundFocus).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (requireForegroundFocus)
+                WhatsAppForegroundHelper.TryRestoreForeground(previousForeground);
+        }
+    }
+
+    private async Task<CaptureCoreResult> CaptureCoreInnerAsync(
+        long windowHandle,
+        bool validationOnly,
+        CancellationToken cancellationToken,
+        bool waitForWebViewRender = true,
+        bool requireForegroundFocus = true)
+    {
         var attempts = new List<WhatsAppCaptureStrategyAttempt>();
 
         windowHandle = WhatsAppCaptureHandleResolver.Resolve(windowHandle);

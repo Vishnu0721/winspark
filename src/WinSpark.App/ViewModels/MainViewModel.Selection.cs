@@ -1,0 +1,164 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using WinSpark.Domain.Enums;
+using WinSpark.Domain.Utilities;
+
+namespace WinSpark.App.ViewModels;
+
+public partial class MainViewModel
+{
+    private DateTime _userSelectionLockedUntilUtc = DateTime.MinValue;
+    private static readonly TimeSpan UserSelectionLockDuration = TimeSpan.FromSeconds(12);
+
+    public ObservableCollection<WindowItemViewModel> ActiveWindows { get; } = [];
+
+    [ObservableProperty] private bool _followActiveWindow = true;
+
+    public string SelectedWindowDisplayTitle =>
+        SelectedWindow?.DisplayTitle ?? "Select an active window";
+
+    public string ObservationPanelSubtitle =>
+        SelectedWindow is null
+            ? "Choose a window on the left — winSpark follows the foreground app automatically."
+            : $"{SelectedWindow.FriendlyName} · {SelectedWindow.StateDisplay}" +
+              (SelectedWindow.IsActive ? " · foreground" : string.Empty);
+
+    public bool ShowSelectedWindowActiveIndicator => SelectedWindow?.IsActive == true;
+
+    public bool ShowObservationPanel => !ShowAdvancedPlatformTabs;
+
+    public bool HasSelectedWindow => SelectedWindow is not null;
+
+    partial void OnFollowActiveWindowChanged(bool value)
+    {
+        if (value)
+            _userSelectionLockedUntilUtc = DateTime.MinValue;
+    }
+
+    private void PinObservationToUserSelection()
+    {
+        _userSelectionLockedUntilUtc = DateTime.UtcNow.Add(UserSelectionLockDuration);
+        if (FollowActiveWindow)
+            FollowActiveWindow = false;
+    }
+
+    internal static bool IsWhatsAppObservationTarget(string? processName, string? windowTitle) =>
+        WhatsAppWindowTitles.IsObservationTarget(processName, windowTitle);
+
+    [RelayCommand]
+    private void SelectActiveWindow(WindowItemViewModel? window)
+    {
+        if (window is null)
+            return;
+
+        ApplyWindowSelection(window, userInitiated: true);
+    }
+
+    private void SyncActiveWindowsList()
+    {
+        var incoming = Applications
+            .SelectMany(a => a.Windows)
+            .OrderByDescending(w => w.IsActive)
+            .ThenBy(w => w.DisplayLabel, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var selectedHandle = SelectedWindow?.Handle;
+
+        ActiveWindows.Clear();
+        foreach (var window in incoming)
+            ActiveWindows.Add(window);
+
+        if (selectedHandle is long handle)
+        {
+            var canonical = ActiveWindows.FirstOrDefault(w => w.Handle == handle);
+            if (canonical is not null && !ReferenceEquals(SelectedWindow, canonical))
+            {
+                _suppressSelectionSideEffects = true;
+                try
+                {
+                    SelectedWindow = canonical;
+                }
+                finally
+                {
+                    _suppressSelectionSideEffects = false;
+                }
+            }
+        }
+    }
+
+    private void FollowForegroundIfAllowed(Domain.Models.WindowDiscoverySnapshot snapshot)
+    {
+        if (!FollowActiveWindow || DateTime.UtcNow < _userSelectionLockedUntilUtc)
+            return;
+
+        var active = snapshot.ActiveWindow ?? snapshot.Windows.FirstOrDefault(w => w.IsActive);
+        if (active is null)
+            return;
+
+        var window = ActiveWindows.FirstOrDefault(w => w.Handle == active.Handle);
+        if (window is null)
+            return;
+
+        if (ReferenceEquals(SelectedWindow, window))
+            return;
+
+        ApplyWindowSelection(window, userInitiated: false);
+    }
+
+    private void ApplyWindowSelection(WindowItemViewModel window, bool userInitiated)
+    {
+        if (userInitiated)
+            PinObservationToUserSelection();
+
+        _suppressSelectionSideEffects = true;
+        try
+        {
+            if (!ReferenceEquals(SelectedWindow, window))
+                SelectedWindow = window;
+
+            var app = Applications.FirstOrDefault(a =>
+                string.Equals(a.ProcessName, window.ProcessName, StringComparison.OrdinalIgnoreCase));
+            if (app is not null && !ReferenceEquals(SelectedApplication, app))
+                SelectedApplication = app;
+        }
+        finally
+        {
+            _suppressSelectionSideEffects = false;
+        }
+
+        RunSelectionSideEffects();
+    }
+
+    internal void RunSelectionSideEffects()
+    {
+        if (SelectedWindow is null)
+            return;
+
+        UpdateWhatsAppSelectionState(SelectedWindow.ProcessName, SelectedWindow.Title);
+        _ = LoadProfileForSelectedAppAsync();
+        _ = RefreshApplicationIntelligenceDebouncedAsync(force: false);
+        _ = AnalyzeSelectedWindowAsync();
+
+        if (!SelectedAppIsWhatsApp)
+            return;
+
+        _ = BootstrapWhatsAppCommandPanelAsync();
+        _ = TryAutoCaptureWhatsAppAsync();
+    }
+
+    private void OnWindowActivatedEvent(Domain.Entities.EventEntity evt)
+    {
+        if (!FollowActiveWindow || DateTime.UtcNow < _userSelectionLockedUntilUtc)
+            return;
+
+        if (evt.EventType != EventTypeKind.WindowActivated)
+            return;
+
+        var window = ActiveWindows.FirstOrDefault(w => w.Handle == evt.WindowHandle);
+        if (window is null)
+            return;
+
+        _dispatcher.InvokeAsync(() => ApplyWindowSelection(window, userInitiated: false));
+    }
+}

@@ -18,6 +18,9 @@ public sealed class WindowVisualCaptureService : IWindowVisualCaptureService
     public Task<WindowCapture> CaptureWindowAsync(long windowHandle, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (windowHandle <= 0)
+            return Task.FromResult(BuildCapture(0, [], WindowCaptureArea.FullWindow, 0, 0, null));
+
         var (w, h) = WindowCaptureNative.GetWindowSize(windowHandle);
         var bytes = WindowCaptureNative.CaptureWindow(windowHandle);
         return Task.FromResult(BuildCapture(windowHandle, bytes, WindowCaptureArea.FullWindow, w, h, null));
@@ -26,6 +29,9 @@ public sealed class WindowVisualCaptureService : IWindowVisualCaptureService
     public Task<WindowCapture> CaptureAreaAsync(long windowHandle, WindowCaptureArea area, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (windowHandle <= 0)
+            return Task.FromResult(BuildCapture(0, [], area, 0, 0, null));
+
         var (w, h) = WindowCaptureNative.GetWindowSize(windowHandle);
         if (w <= 0 || h <= 0)
             return Task.FromResult(BuildCapture(windowHandle, [], area, 0, 0, null));
@@ -53,6 +59,9 @@ public sealed class WindowVisualCaptureService : IWindowVisualCaptureService
     public Task<WindowCapture> CaptureRegionAsync(long windowHandle, CaptureRegion region, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (windowHandle <= 0)
+            return Task.FromResult(BuildCapture(0, [], WindowCaptureArea.Custom, 0, 0, region));
+
         var (w, h) = WindowCaptureNative.GetWindowSize(windowHandle);
         var bytes = WindowCaptureNative.CaptureRegion(windowHandle, region);
         return Task.FromResult(BuildCapture(windowHandle, bytes, WindowCaptureArea.Custom, w, h, region));

@@ -201,7 +201,8 @@ public sealed class WindowDiscoveryEngine : IWindowDiscoveryEngine, IDisposable
         Process? proc = null;
         try
         {
-            proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault();
+            proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault()
+                   ?? Process.GetProcessesByName("WhatsApp.Root").FirstOrDefault();
         }
         catch
         {

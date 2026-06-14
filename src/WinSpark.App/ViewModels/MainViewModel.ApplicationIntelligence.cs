@@ -40,11 +40,6 @@ public partial class MainViewModel
     [ObservableProperty] private string _whatsAppPrivacyStatus = string.Empty;
 
     public ObservableCollection<EventItemViewModel> SelectedAppEvents { get; } = [];
-    public ObservableCollection<AgentRecommendationItemViewModel> SelectedAppRecommendations { get; } = [];
-    public ObservableCollection<DraftAutomationItemViewModel> SelectedAppSuggestedAutomations { get; } = [];
-    public ObservableCollection<RuleItemViewModel> SelectedAppApprovedRules { get; } = [];
-    public ObservableCollection<AuditItemViewModel> SelectedAppExecutionHistory { get; } = [];
-    public ObservableCollection<WorkflowItemViewModel> SelectedAppWorkflows { get; } = [];
 
     private void InitializeApplicationIntelligence(
         IApplicationAgentManager agentManager,
@@ -63,7 +58,8 @@ public partial class MainViewModel
         var deep = await _appIntelSettings.GetValueAsync(WinSparkConstants.SettingsWhatsAppDeepContextAccess).ConfigureAwait(false);
         await _dispatcher.InvokeAsync(() =>
         {
-            WhatsappDeepContextEnabled = string.Equals(deep, "true", StringComparison.OrdinalIgnoreCase);
+            WhatsappDeepContextEnabled = string.IsNullOrWhiteSpace(deep) ||
+                                         string.Equals(deep, "true", StringComparison.OrdinalIgnoreCase);
             UpdateWhatsAppPrivacyNotice();
         });
     }
@@ -148,6 +144,8 @@ public partial class MainViewModel
                 SelectedAppAgentName = "—";
                 SelectedAppHasAgent = false;
                 SelectedAppIsCommunication = false;
+                SelectedAppIsWhatsApp = false;
+                ShowAdvancedPlatformTabs = false;
                 ClearSelectedAppCollections();
             });
             return;
@@ -167,6 +165,8 @@ public partial class MainViewModel
         string url = "URL unavailable";
         string? whatsAppOverviewDetail = null;
         ConversationContext? commContext = null;
+        var unread = 0;
+        var unreadChatsDetail = string.Empty;
 
         if (commAgent is not null)
         {
@@ -199,20 +199,61 @@ public partial class MainViewModel
                     !commContext.ConversationTitle.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase))
                     activeChat = commContext.ConversationTitle;
 
-                var unread = Math.Max(insights.UnreadMessageCount, commContext?.UnreadCount ?? 0);
-                if (unread == 0 && !string.IsNullOrWhiteSpace(titleSource))
-                    unread = CommunicationWindowParser.ExtractUnreadCount(titleSource);
-                if (unread == 0 && !string.IsNullOrWhiteSpace(activeTitle))
-                    unread = CommunicationWindowParser.ExtractUnreadCount(activeTitle);
+                var unreadChatsDetailLocal = string.Empty;
+                var connectorUnreadResolved = false;
 
-                if (deepEnabled && _connectorRegistry.GetConnector(WinSparkConstants.WhatsAppConnectorId) is { } waConnector)
+                if (IsWhatsAppProcess(processName))
+                {
+                    var sidebarUnread = GetCachedWhatsAppUnreadSnapshot();
+                    if (sidebarUnread is not null &&
+                        (sidebarUnread.UnreadChatCount > 0 || sidebarUnread.Chats.Count > 0))
+                    {
+                        unread = sidebarUnread.UnreadChatCount > 0
+                            ? sidebarUnread.UnreadChatCount
+                            : sidebarUnread.Chats.Count(c => c.UnreadCount > 0);
+
+                        if (!string.IsNullOrWhiteSpace(sidebarUnread.DetailText))
+                        {
+                            unreadChatsDetailLocal = sidebarUnread.DetailText;
+                            unreadChatsDetail = unreadChatsDetailLocal;
+                        }
+
+                        connectorUnreadResolved = unread > 0;
+                    }
+                }
+
+                if (!connectorUnreadResolved &&
+                    _connectorRegistry.GetConnector(WinSparkConstants.WhatsAppConnectorId) is { } waConnector &&
+                    !IsWhatsAppForegroundScanActive)
                 {
                     try
                     {
                         var state = await waConnector.GetStateAsync().ConfigureAwait(false);
-                        if (state.Properties.TryGetValue("UnreadCount", out var unreadText) &&
-                            int.TryParse(unreadText, out var connectorUnread))
-                            unread = Math.Max(unread, connectorUnread);
+                        if (state.Properties.TryGetValue("UnreadChatCount", out var unreadChatText) &&
+                            int.TryParse(unreadChatText, out var unreadChatCount) &&
+                            unreadChatCount > 0)
+                        {
+                            unread = unreadChatCount;
+                            connectorUnreadResolved = true;
+                        }
+
+                        if (state.Properties.TryGetValue("UnreadChats", out var unreadChats) &&
+                            !string.IsNullOrWhiteSpace(unreadChats))
+                        {
+                            unreadChatsDetailLocal = unreadChats;
+                            unreadChatsDetail = unreadChatsDetailLocal;
+
+                            if (!connectorUnreadResolved)
+                            {
+                                var parsedCount = CountUnreadChatsFromDetail(unreadChatsDetailLocal);
+                                if (parsedCount > 0)
+                                {
+                                    unread = parsedCount;
+                                    connectorUnreadResolved = true;
+                                }
+                            }
+                        }
+
                         if (state.Properties.TryGetValue("ConversationTitle", out var connectorChat) &&
                             !string.IsNullOrWhiteSpace(connectorChat) &&
                             !connectorChat.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase))
@@ -224,6 +265,15 @@ public partial class MainViewModel
                     }
                 }
 
+                if (!connectorUnreadResolved)
+                {
+                    unread = Math.Max(insights.UnreadMessageCount, commContext?.UnreadCount ?? 0);
+                    if (unread == 0 && !string.IsNullOrWhiteSpace(titleSource))
+                        unread = CommunicationWindowParser.ExtractUnreadCount(titleSource);
+                    if (unread == 0 && !string.IsNullOrWhiteSpace(activeTitle))
+                        unread = CommunicationWindowParser.ExtractUnreadCount(activeTitle);
+                }
+
                 contextText = $"Active Chat: {activeChat}";
                 if (!deepEnabled)
                     contextText += " [Privacy: message content not read]";
@@ -231,8 +281,13 @@ public partial class MainViewModel
                 var lastActivity = lastWhatsAppEvent is not null
                     ? lastWhatsAppEvent.OccurredAtUtc.ToLocalTime().ToString("g")
                     : "—";
-                whatsAppOverviewDetail = $"Last Activity: {lastActivity} | Unread: {unread}";
-                insightsText = $"Unread: {unread}; Priority: {insights.PriorityScore:P0}";
+                whatsAppOverviewDetail = $"Last Activity: {lastActivity} | Unread chats: {unread}";
+                if (!string.IsNullOrWhiteSpace(unreadChatsDetailLocal))
+                {
+                    unreadChatsDetail = unreadChatsDetailLocal;
+                    whatsAppOverviewDetail += $"\n{unreadChatsDetailLocal}";
+                }
+                insightsText = $"Unread chats: {unread}; Priority: {insights.PriorityScore:P0}";
                 domain = "Active chat";
                 url = activeChat;
             }
@@ -269,93 +324,10 @@ public partial class MainViewModel
             insightsText = "Information currently unavailable";
         }
 
-        var recs = new List<AgentRecommendationItemViewModel>();
-        if (appAgent is not null)
-        {
-            foreach (var r in await appAgent.GetAgentRecommendationsAsync().ConfigureAwait(false))
-            {
-                recs.Add(new AgentRecommendationItemViewModel
-                {
-                    Id = r.Id, AgentId = r.AgentId, Category = r.Category,
-                    Title = r.Title, Description = r.Description, Confidence = r.Confidence
-                });
-            }
-        }
-        if (commAgent is not null)
-        {
-            foreach (var r in await commAgent.GetCommunicationRecommendationsAsync().ConfigureAwait(false))
-            {
-                recs.Add(new AgentRecommendationItemViewModel
-                {
-                    Id = r.RecommendationId, AgentId = r.AgentId, Category = r.Category,
-                    Title = r.Title, Description = r.Description, Confidence = r.Confidence
-                });
-            }
-        }
-
-        var drafts = new List<DraftAutomationItemViewModel>();
-        if (appAgent is not null)
-        {
-            foreach (var d in await appAgent.GetSuggestedAutomationsAsync().ConfigureAwait(false))
-            {
-                drafts.Add(new DraftAutomationItemViewModel
-                {
-                    Name = d.Name, Description = d.Description,
-                    Preview = JsonSerializer.Serialize(d, new JsonSerializerOptions { WriteIndented = true })
-                });
-            }
-        }
-        if (commAgent is not null)
-        {
-            foreach (var d in await commAgent.GetSuggestedAutomationsAsync().ConfigureAwait(false))
-            {
-                drafts.Add(new DraftAutomationItemViewModel
-                {
-                    Name = d.Name, Description = d.Description,
-                    Preview = JsonSerializer.Serialize(d, new JsonSerializerOptions { WriteIndented = true })
-                });
-            }
-        }
-
         var events = Events
             .Where(e => EventMatchesApp(e, processName))
             .Take(25)
             .ToList();
-
-        IReadOnlyList<AutomationRuleDefinition> allRules = [];
-        try
-        {
-            allRules = await _ruleEngine.GetRulesAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Automation rules could not be loaded for {Process}", processName);
-        }
-
-        var matchingRules = allRules
-            .Where(r => r.Trigger.Parameters.TryGetValue("processName", out var pn) &&
-                        pn.Equals(NormalizeProcessBase(processName), StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        var audits = await _auditTrailRepository.GetRecentAsync(50).ConfigureAwait(false);
-        var matchingAudits = audits
-            .Where(a => a.TargetProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase) ||
-                        a.TargetProcessName.Equals(NormalizeProcessBase(processName), StringComparison.OrdinalIgnoreCase))
-            .Take(15)
-            .ToList();
-
-        IReadOnlyList<DetectedWorkflow> matchingWorkflows = [];
-        try
-        {
-            var workflows = await _appIntelWorkflowEngine.GetRecentWorkflowsAsync(20).ConfigureAwait(false);
-            matchingWorkflows = workflows
-                .Where(w => w.Steps.Any(s => s.Contains(NormalizeProcessBase(processName), StringComparison.OrdinalIgnoreCase)))
-                .ToList();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Workflow history could not be loaded for {Process}", processName);
-        }
 
         var earliestStart = SelectedApplication.Windows
             .Where(w => w.StartTimeUtc.HasValue)
@@ -396,50 +368,18 @@ public partial class MainViewModel
             SelectedAppContextDetail = whatsAppOverviewDetail ?? FormatContextDetail(commAgent is not null, url);
             SelectedAppAgentName = commAgent?.DisplayName ?? appAgent?.DisplayName ?? "None";
             SelectedAppHasAgent = appAgent is not null || commAgent is not null;
-            SelectedAppIsCommunication = commAgent is not null;
+                SelectedAppIsCommunication = commAgent is not null;
+                UpdateWhatsAppSelectionState(processName, SelectedWindow?.Title);
 
             SelectedAppEvents.Clear();
             foreach (var e in events) SelectedAppEvents.Add(e);
 
-            SelectedAppRecommendations.Clear();
-            foreach (var r in recs) SelectedAppRecommendations.Add(r);
-
-            SelectedAppSuggestedAutomations.Clear();
-            foreach (var d in drafts) SelectedAppSuggestedAutomations.Add(d);
-
-            SelectedAppApprovedRules.Clear();
-            foreach (var rule in matchingRules)
-            {
-                var vm = new RuleItemViewModel();
-                vm.UpdateFrom(rule, _triggerNameMap, _conditionNameMap, _actionNameMap);
-                SelectedAppApprovedRules.Add(vm);
-            }
-
-            SelectedAppExecutionHistory.Clear();
-            foreach (var a in matchingAudits)
-                SelectedAppExecutionHistory.Add(new AuditItemViewModel(a));
-
-            SelectedAppWorkflows.Clear();
-            foreach (var w in matchingWorkflows)
-            {
-                SelectedAppWorkflows.Add(new WorkflowItemViewModel
-                {
-                    WorkflowId = w.WorkflowId, Name = w.Name,
-                    Steps = string.Join(" → ", w.Steps),
-                    OccurrenceCount = w.OccurrenceCount, Confidence = w.Confidence
-                });
-            }
         });
     }
 
     private void ClearSelectedAppCollections()
     {
         SelectedAppEvents.Clear();
-        SelectedAppRecommendations.Clear();
-        SelectedAppSuggestedAutomations.Clear();
-        SelectedAppApprovedRules.Clear();
-        SelectedAppExecutionHistory.Clear();
-        SelectedAppWorkflows.Clear();
     }
 
     private static string NormalizeProcessBase(string processName)
@@ -518,6 +458,33 @@ public partial class MainViewModel
     private static bool IsWhatsAppProcess(string? processName) =>
         !string.IsNullOrWhiteSpace(processName) &&
         processName.Contains("whatsapp", StringComparison.OrdinalIgnoreCase);
+
+    private static int CountUnreadChatsFromDetail(string unreadChatsDetail)
+    {
+        var count = 0;
+        foreach (var line in unreadChatsDetail.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = line.Trim().TrimStart('•').Trim();
+            if (trimmed.Contains("more not visible", StringComparison.OrdinalIgnoreCase))
+            {
+                var digits = new string(trimmed.Where(char.IsDigit).ToArray());
+                if (int.TryParse(digits, out var hidden) && hidden > 0)
+                    count += hidden;
+                continue;
+            }
+
+            var open = trimmed.LastIndexOf('(');
+            var close = trimmed.LastIndexOf(')');
+            if (open > 0 && close > open)
+                count++;
+        }
+
+        return count;
+    }
+
+    private bool IsWhatsAppSelected() =>
+        SelectedApplication is not null &&
+        IsWhatsAppProcess(SelectedApplication.ProcessName);
 
     private static DateTime? TryGetProcessStartTimeUtc(int? processId)
     {

@@ -50,7 +50,7 @@ public static class ReplyLanguageHelper
 
         "em ", "ela ", "nuvvu", "nee ", "naa ", "nenu", "undi", "ledu", "epudu", "epuduki",
 
-        "baguntadhi", "avuthundi", "avutundi", "chpu", "chpu", "sare", "haa", "thini", "vela"
+        "baguntadhi", "avuthundi", "avutundi", "chpu", "chpu", "sare", "thini", "vela"
 
     ];
 
@@ -163,21 +163,17 @@ public static class ReplyLanguageHelper
 
 
     public static bool IsLanguageMismatch(string reply, string incomingMessage)
-
     {
-
         if (string.IsNullOrWhiteSpace(reply) || string.IsNullOrWhiteSpace(incomingMessage))
-
             return false;
 
-
+        // Short acks ("Haa", "Ok", "Hi") are too ambiguous for reliable language detection.
+        if (incomingMessage.Trim().Length <= 4)
+            return false;
 
         var replyLang = DetectLanguageCode(reply);
-
         var incomingLang = DetectLanguageCode(incomingMessage);
-
         return !string.Equals(replyLang, incomingLang, StringComparison.OrdinalIgnoreCase);
-
     }
 
 

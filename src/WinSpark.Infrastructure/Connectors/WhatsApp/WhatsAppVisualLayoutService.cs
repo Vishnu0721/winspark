@@ -11,9 +11,13 @@ public sealed class WhatsAppVisualLayoutService : IWhatsAppVisualLayoutService
 
     private static readonly Dictionary<string, (double X, double Y, double W, double H)> Defaults = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Sidebar"] = (0.0, 0.0, 0.28, 1.0),
+        ["Sidebar"] = (0.0, 0.0, 0.32, 1.0),
+        ["NavStrip"] = (0.0, 0.05, 0.05, 0.18),
+        ["ChatList"] = (0.05, 0.06, 0.27, 0.94),
+        ["SearchBox"] = (0.06, 0.04, 0.24, 0.06),
         ["ChatHeader"] = (0.28, 0.0, 0.72, 0.08),
         ["MessageArea"] = (0.22, 0.08, 0.78, 0.84),
+        ["MessageAreaRecent"] = (0.22, 0.50, 0.78, 0.30),
         ["ComposeArea"] = (0.28, 0.80, 0.72, 0.20),
         ["UnreadBadge"] = (0.22, 0.02, 0.06, 0.04)
     };

@@ -75,6 +75,7 @@ public partial class App : Application
                 gptService.Context.SystemPrompt.Length);
 
             var mainViewModel = Services.GetRequiredService<MainViewModel>();
+            await mainViewModel.EnsureAppearanceInitializedAsync().ConfigureAwait(true);
             mainViewModel.RefreshPluginContributions();
 
             var mainWindow = Services.GetRequiredService<MainWindow>();

@@ -29,6 +29,9 @@ internal static class WindowCaptureNative
 
     public static byte[] CaptureWindow(long windowHandle)
     {
+        if (windowHandle <= 0)
+            return [];
+
         var hwnd = new IntPtr(windowHandle);
         if (!GetWindowRect(hwnd, out var rect) || rect.Width <= 0 || rect.Height <= 0)
             return [];
@@ -78,6 +81,9 @@ internal static class WindowCaptureNative
 
     public static (int Width, int Height) GetWindowSize(long windowHandle)
     {
+        if (windowHandle <= 0)
+            return (0, 0);
+
         if (!GetWindowRect(new IntPtr(windowHandle), out var rect))
             return (0, 0);
         return (rect.Width, rect.Height);

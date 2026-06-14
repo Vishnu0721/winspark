@@ -22,11 +22,15 @@ public static class WhatsAppWindowTitles
     public static bool IsAuxiliary(string? title)
     {
         if (string.IsNullOrWhiteSpace(title))
-            return true;
+            return false;
 
         var lower = title.Trim().ToLowerInvariant();
         // Main WhatsApp shell when no chat is focused — must remain visible in discovery.
         if (lower is "whatsapp")
+            return false;
+
+        // WebView2-hosted WhatsApp Desktop titles (e.g. "msedgewebview2 - (4) WhatsApp").
+        if (lower.Contains("whatsapp") && !lower.Contains("chrome legacy"))
             return false;
 
         if (lower is "webview" or "chrome legacy window")
@@ -52,5 +56,18 @@ public static class WhatsAppWindowTitles
             score += 20;
         score += Math.Min(title.Length, 80);
         return score;
+    }
+
+    public static bool IsObservationTarget(string? processName, string? windowTitle)
+    {
+        if (!string.IsNullOrWhiteSpace(processName) &&
+            processName.Contains("whatsapp", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(windowTitle) &&
+               windowTitle.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
+               !IsAuxiliary(windowTitle);
     }
 }

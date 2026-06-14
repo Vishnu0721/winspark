@@ -126,7 +126,7 @@ public partial class ApplicationGroupViewModel : ObservableObject
 
                     IsActive = src.IsActive
 
-                });
+                }, src.DisplayLabel, src.DisplayTitle);
 
             else
 

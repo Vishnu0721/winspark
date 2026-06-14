@@ -89,22 +89,19 @@ public sealed class NotificationMonitorConnector : INotificationMonitorConnector
 
 
     public int EstimateWhatsAppUnread()
-
     {
-
         var recent = GetWhatsAppNotifications(50)
-
             .Where(n => n.ReceivedAtUtc > DateTime.UtcNow.AddHours(-24))
-
             .ToList();
-
         if (recent.Count == 0)
-
             return 0;
 
+        var fromTitles = recent.Sum(n => CommunicationWindowParser.ExtractUnreadCount(n.Title));
+        if (fromTitles > 0)
+            return fromTitles;
 
-
-        return recent.Sum(n => CommunicationWindowParser.ExtractUnreadCount(n.Title));
+        var lastHour = recent.Count(n => n.ReceivedAtUtc > DateTime.UtcNow.AddHours(-1));
+        return lastHour > 0 ? lastHour : Math.Min(recent.Count, 9);
     }
 
 

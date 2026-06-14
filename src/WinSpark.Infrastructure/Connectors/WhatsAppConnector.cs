@@ -8,12 +8,20 @@ using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Models;
 using WinSpark.Domain.Models.Connectors;
 using WinSpark.Infrastructure.Connectors.WhatsApp;
+using WinSpark.Infrastructure.Native;
 
 namespace WinSpark.Infrastructure.Connectors;
 
 public sealed class WhatsAppConnector : IApplicationConnector
 {
     public const string Id = WinSparkConstants.WhatsAppConnectorId;
+
+    private static readonly object StickyUnreadLock = new();
+    private static readonly TimeSpan StickyUnreadTtl = TimeSpan.FromMinutes(5);
+    private static int _stickyProcessId;
+    private static int _stickyUnreadChatCount;
+    private static string _stickyUnreadChatsDisplay = string.Empty;
+    private static DateTime _stickyUnreadUtc = DateTime.MinValue;
 
     private readonly IWindowDiscoveryEngine _discoveryEngine;
     private readonly IAutomationThreadManager _staManager;
@@ -23,6 +31,7 @@ public sealed class WhatsAppConnector : IApplicationConnector
     private readonly IChatFingerprintService _fingerprintService;
     private readonly IVerificationEvidenceEngine _verificationEngine;
     private readonly IWhatsAppOcrReader _ocrReader;
+    private readonly IUnreadBadgeDetector _unreadBadgeDetector;
 
     public WhatsAppConnector(
         IWindowDiscoveryEngine discoveryEngine,
@@ -32,7 +41,8 @@ public sealed class WhatsAppConnector : IApplicationConnector
         IInputDetectionService inputDetection,
         IChatFingerprintService fingerprintService,
         IVerificationEvidenceEngine verificationEngine,
-        IWhatsAppOcrReader ocrReader)
+        IWhatsAppOcrReader ocrReader,
+        IUnreadBadgeDetector unreadBadgeDetector)
     {
         _discoveryEngine = discoveryEngine;
         _staManager = staManager;
@@ -42,6 +52,7 @@ public sealed class WhatsAppConnector : IApplicationConnector
         _fingerprintService = fingerprintService;
         _verificationEngine = verificationEngine;
         _ocrReader = ocrReader;
+        _unreadBadgeDetector = unreadBadgeDetector;
     }
 
     public string ConnectorId => Id;
@@ -64,9 +75,31 @@ public sealed class WhatsAppConnector : IApplicationConnector
         var selectors = await GetOrderedSelectorsAsync(cancellationToken).ConfigureAwait(false);
         WhatsAppOperationTrace.Reset();
 
+        if (!Services.WhatsApp.WhatsAppCaptureHandleResolver.IsUsableCaptureHandle(window.Handle))
+        {
+            return new ConnectorState
+            {
+                Platform = Platform,
+                IsConnected = false,
+                Summary = "WhatsApp window handle invalid — retry discovery."
+            };
+        }
+
         var uiState = await _staManager.InvokeAsync(() =>
         {
-            var root = AutomationElement.FromHandle(new IntPtr(window.Handle));
+            if (window.Handle <= 0)
+                return new WhatsAppUiAutomation.UiState("Unknown", string.Empty, 0, false, []);
+
+            AutomationElement? root;
+            try
+            {
+                root = AutomationElement.FromHandle(new IntPtr(window.Handle));
+            }
+            catch
+            {
+                return new WhatsAppUiAutomation.UiState("Unknown", string.Empty, 0, false, []);
+            }
+
             if (root is null)
                 return new WhatsAppUiAutomation.UiState("Unknown", string.Empty, 0, false, []);
 
@@ -89,6 +122,26 @@ public sealed class WhatsAppConnector : IApplicationConnector
             unread = CommunicationWindowParser.ExtractUnreadCount(window.Title);
         if (unread == 0)
             unread = _notificationMonitor.EstimateWhatsAppUnread();
+
+        var unreadChatCount = 0;
+        var unreadChatsDisplay = string.Empty;
+        try
+        {
+            var chatUnread = await _unreadBadgeDetector.DetectAsync(window, cancellationToken).ConfigureAwait(false);
+            unreadChatCount = chatUnread.UnreadChatCount;
+            if (unreadChatCount == 0 && chatUnread.UnreadChats.Count > 0)
+                unreadChatCount = chatUnread.UnreadChats.Count;
+
+            if (chatUnread.UnreadCount > unread)
+                unread = chatUnread.UnreadCount;
+
+            unreadChatsDisplay = FormatUnreadChatsDisplay(chatUnread.UnreadChats, unreadChatCount);
+            ApplyStickyUnreadState(window.ProcessId, ref unreadChatCount, ref unreadChatsDisplay);
+        }
+        catch
+        {
+            ApplyStickyUnreadState(window.ProcessId, ref unreadChatCount, ref unreadChatsDisplay);
+        }
 
         var latestNotification = (await _notificationMonitor.GetWhatsAppNotificationsAsync(1, cancellationToken).ConfigureAwait(false)).FirstOrDefault();
         var conversationTitle = WhatsAppChatDetector.ResolveContactName(
@@ -124,6 +177,8 @@ public sealed class WhatsAppConnector : IApplicationConnector
                 ["App"] = Platform,
                 ["State"] = uiState.State,
                 ["UnreadCount"] = unread.ToString(),
+                ["UnreadChatCount"] = unreadChatCount.ToString(),
+                ["UnreadChats"] = unreadChatsDisplay,
                 ["InputAvailable"] = inputAvailable.ToString(),
                 ["KeyboardPathAvailable"] = keyboardReady.ToString(),
                 ["ConversationTitle"] = conversationTitle,
@@ -507,39 +562,82 @@ public sealed class WhatsAppConnector : IApplicationConnector
             .ThenByDescending(w => WinSpark.Domain.Utilities.WhatsAppWindowTitles.ScoreChatWindow(w.Title))
             .ToList();
 
-        var match = candidates.FirstOrDefault();
-        if (match is not null)
+        foreach (var candidate in candidates)
         {
-            var resolved = Services.WhatsApp.WhatsAppCaptureHandleResolver.Resolve(match.Handle);
-            if (resolved == match.Handle)
-                return match;
+            var resolved = Services.WhatsApp.WhatsAppCaptureHandleResolver.Resolve(candidate.Handle);
+            if (resolved <= 0)
+                resolved = candidate.Handle;
+
+            if (!Services.WhatsApp.WhatsAppCaptureHandleResolver.IsUsableCaptureHandle(resolved))
+                continue;
+
+            if (resolved == candidate.Handle)
+                return candidate;
 
             return new WindowInfo
             {
                 Handle = resolved,
-                Title = match.Title,
-                ProcessName = match.ProcessName,
-                FriendlyName = match.FriendlyName,
-                ProcessId = match.ProcessId,
-                ExecutablePath = match.ExecutablePath,
-                MemoryBytes = match.MemoryBytes,
-                CpuPercent = match.CpuPercent,
-                StartTimeUtc = match.StartTimeUtc,
-                WindowState = match.WindowState,
-                IsActive = match.IsActive
+                Title = candidate.Title,
+                ProcessName = candidate.ProcessName,
+                FriendlyName = candidate.FriendlyName,
+                ProcessId = candidate.ProcessId,
+                ExecutablePath = candidate.ExecutablePath,
+                MemoryBytes = candidate.MemoryBytes,
+                CpuPercent = candidate.CpuPercent,
+                StartTimeUtc = candidate.StartTimeUtc,
+                WindowState = candidate.WindowState,
+                IsActive = candidate.IsActive
             };
         }
 
-        var fallbackHandle = Services.WhatsApp.WhatsAppCaptureHandleResolver.GetMainWindowHandle();
-        return fallbackHandle > 0
-            ? new WindowInfo
+        foreach (var (handle, _) in Services.WhatsApp.WhatsAppCaptureHandleResolver.RankWhatsAppHandles(null))
+        {
+            if (!Services.WhatsApp.WhatsAppCaptureHandleResolver.IsUsableCaptureHandle(handle))
+                continue;
+
+            var processId = TryGetProcessIdForHandle(handle);
+            return new WindowInfo
             {
-                Handle = fallbackHandle,
+                Handle = handle,
                 ProcessName = "WhatsApp",
-                Title = "WhatsApp",
-                IsActive = true
-            }
-            : null;
+                Title = GetWindowTitleSafe(handle),
+                ProcessId = processId,
+                IsActive = NativeMethods.GetForegroundWindow().ToInt64() == handle
+            };
+        }
+
+        return null;
+    }
+
+    private static int TryGetProcessIdForHandle(long handle)
+    {
+        try
+        {
+            NativeMethods.GetWindowThreadProcessId(new IntPtr(handle), out var pid);
+            return (int)pid;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static string GetWindowTitleSafe(long handle)
+    {
+        try
+        {
+            var len = NativeMethods.GetWindowTextLength(new IntPtr(handle));
+            if (len <= 0)
+                return "WhatsApp";
+
+            var sb = new System.Text.StringBuilder(len + 1);
+            _ = NativeMethods.GetWindowText(new IntPtr(handle), sb, sb.Capacity);
+            return string.IsNullOrWhiteSpace(sb.ToString()) ? "WhatsApp" : sb.ToString();
+        }
+        catch
+        {
+            return "WhatsApp";
+        }
     }
 
     private static bool IsWhatsAppWindow(WindowInfo window) =>
@@ -601,5 +699,43 @@ public sealed class WhatsAppConnector : IApplicationConnector
         return WhatsAppChatDetector.IsGenericWhatsAppTitle(windowTitle)
             ? null
             : WhatsAppUiAutomation.FindInputDirect(root) ?? WhatsAppUiAutomation.FindInputWebView(root);
+    }
+
+    private static void ApplyStickyUnreadState(int processId, ref int unreadChatCount, ref string unreadChatsDisplay)
+    {
+        lock (StickyUnreadLock)
+        {
+            if (unreadChatCount > 0 || !string.IsNullOrWhiteSpace(unreadChatsDisplay))
+            {
+                _stickyProcessId = processId;
+                _stickyUnreadChatCount = unreadChatCount;
+                _stickyUnreadChatsDisplay = unreadChatsDisplay;
+                _stickyUnreadUtc = DateTime.UtcNow;
+                return;
+            }
+
+            if (_stickyProcessId == processId &&
+                _stickyUnreadChatCount > 0 &&
+                DateTime.UtcNow - _stickyUnreadUtc <= StickyUnreadTtl)
+            {
+                unreadChatCount = _stickyUnreadChatCount;
+                unreadChatsDisplay = _stickyUnreadChatsDisplay;
+            }
+        }
+    }
+
+    private static string FormatUnreadChatsDisplay(IReadOnlyList<WhatsAppSidebarChatInfo> chats, int totalChatCount)
+    {
+        if (chats.Count == 0 && totalChatCount <= 0)
+            return string.Empty;
+
+        var lines = chats
+            .Select(c => $"• {c.ChatName} ({c.UnreadCount})")
+            .ToList();
+
+        if (totalChatCount > chats.Count)
+            lines.Add($"• …and {totalChatCount - chats.Count} more not visible in list");
+
+        return string.Join("\n", lines);
     }
 }

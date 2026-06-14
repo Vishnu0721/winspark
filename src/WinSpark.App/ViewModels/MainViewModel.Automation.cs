@@ -190,6 +190,12 @@ public partial class MainViewModel
             while (Notifications.Count > 500) Notifications.RemoveAt(Notifications.Count - 1);
             NotificationCount = Notifications.Count;
         });
+
+        if (IsWhatsAppNotification(notification))
+        {
+            _ = SyncWhatsAppIncomingUiFromCacheAsync();
+            NotifyWhatsAppAutoLoopActivity();
+        }
     }
 
     [RelayCommand]

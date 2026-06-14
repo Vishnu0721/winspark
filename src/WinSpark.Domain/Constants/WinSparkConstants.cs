@@ -30,6 +30,8 @@ public static class WinSparkConstants
     public const string SettingsAiRateLimitPerMinute = "ai.rate_limit_per_minute";
     public const string SettingsAiTemperature = "ai.temperature";
     public const string SettingsWhatsAppDeepContextAccess = "communication.whatsapp.deep_context";
+    public const string SettingsUiTheme = "ui.theme";
+    public const string SettingsShowTechnicalProcessDetails = "ui.show_technical_process_details";
     public const string WhatsAppConnectorId = "whatsapp";
     public const string OutlookConnectorId = "outlook";
     public const string BrowserConnectorId = "browser";
