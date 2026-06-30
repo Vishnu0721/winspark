@@ -193,8 +193,14 @@ public partial class MainViewModel
 
         if (IsWhatsAppNotification(notification))
         {
-            _ = SyncWhatsAppIncomingUiFromCacheAsync();
-            NotifyWhatsAppAutoLoopActivity();
+            _whatsAppSidebarScanner.InvalidateCache();
+            ClearStaleWhatsAppUnreadCache();
+            var clearedAwaiting = TryClearAwaitingFromNotification(notification);
+            _ = RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: false);
+            if (clearedAwaiting && IsWhatsAppAutoLoopEnabled)
+                _ = TriggerWhatsAppAutoLoopAsync(force: true);
+            else
+                NotifyWhatsAppAutoLoopActivity();
         }
     }
 

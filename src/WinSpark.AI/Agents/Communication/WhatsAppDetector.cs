@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.Win32;
 using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Models;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.AI.Agents.Communication;
 
@@ -63,7 +64,11 @@ internal static class WhatsAppDetector
             await discoveryEngine.DiscoverAsync(cancellationToken).ConfigureAwait(false);
             var snapshot = discoveryEngine.CurrentSnapshot;
             var windows = snapshot?.Windows ?? [];
-            mainWindow = windows.FirstOrDefault(w => IsWhatsAppWindow(w))
+            mainWindow = windows
+                .Where(w => IsWhatsAppWindow(w))
+                .OrderByDescending(w => WhatsAppWindowTitles.ScoreObservationWindow(w.ProcessName, w.Title))
+                .ThenByDescending(w => w.IsActive)
+                .FirstOrDefault()
                 ?? windows.FirstOrDefault(w => w.Title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase));
 
             paths["window_discovery"] = new
@@ -144,9 +149,7 @@ internal static class WhatsAppDetector
     }
 
     public static bool IsWhatsAppWindow(WindowInfo window) =>
-        window.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) ||
-        (window.ProcessName.Contains("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) &&
-         window.Title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase));
+        WhatsAppWindowTitles.IsObservationTarget(window.ProcessName, window.Title);
 
     private static (List<WhatsAppDetectionResult.ProcessInfo> RunningProcesses, bool Found) DetectViaProcesses()
     {

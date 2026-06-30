@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,7 @@ public partial class MainViewModel
     private DateTime _lastWhatsAppActivityHandledUtc = DateTime.MinValue;
     private DateTime _lastWhatsAppActivityForegroundRefreshUtc = DateTime.MinValue;
     private WhatsAppUnreadUiSnapshot? _cachedWhatsAppUnread;
+    private long _pinnedWhatsAppOperationsHandle;
     private IWhatsAppChatSwitcher _whatsAppChatSwitcher = null!;
     private IWhatsAppSidebarScanner _whatsAppSidebarScanner = null!;
 
@@ -58,8 +60,12 @@ public partial class MainViewModel
     {
         using var scanGuard = BeginWhatsAppForegroundScanSuppression();
         ClearStaleWhatsAppUnreadCache();
+        _whatsAppSidebarScanner.InvalidateCache();
         WhatsAppPassiveMonitorStatus = "Scanning WhatsApp sidebar (one brief focus)…";
         await EnsureWhatsAppDiscoveryAsync().ConfigureAwait(false);
+        var resolvedHandle = ResolveWhatsAppHandleForOperations();
+        if (resolvedHandle > 0)
+            _pinnedWhatsAppOperationsHandle = resolvedHandle;
         await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: true).ConfigureAwait(false);
     }
 
@@ -157,6 +163,20 @@ public partial class MainViewModel
 
     private async Task RefreshWhatsAppUnreadUiAsync(bool requireForegroundCapture, bool cacheOnly = false)
     {
+        if (IsWhatsAppFetchRelayEnabled && requireForegroundCapture)
+        {
+            if (_cachedWhatsAppUnread is not null)
+            {
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    WhatsAppPassiveMonitorStatus =
+                        "Unread scan paused — Fetch-Webhook relay is using WhatsApp.";
+                });
+            }
+
+            return;
+        }
+
         var snapshot = await LoadWhatsAppUnreadSnapshotAsync(requireForegroundCapture, cacheOnly).ConfigureAwait(false);
         if (requireForegroundCapture)
         {
@@ -210,8 +230,14 @@ public partial class MainViewModel
             NotifyWhatsAppUnreadListUiChanged();
         });
 
+        var clearedAwaiting = ReconcileAwaitingSenderRepliesFromChats(snapshot.Chats);
         if (IsWhatsAppAutoLoopEnabled)
-            _ = TriggerWhatsAppAutoLoopAsync(force: true);
+        {
+            if (clearedAwaiting)
+                _ = TriggerWhatsAppAutoLoopAsync(force: true);
+            else if (requireForegroundCapture)
+                _ = TriggerWhatsAppAutoLoopAsync(force: true);
+        }
     }
 
     internal WhatsAppUnreadUiSnapshot? GetCachedWhatsAppUnreadSnapshot() => _cachedWhatsAppUnread;
@@ -294,6 +320,7 @@ public partial class MainViewModel
         bool passiveEstimate = false)
     {
         var chats = scan.Chats
+            .Where(c => WhatsAppChatNameRules.IsLikelyChatName(c.ChatName))
             .Select(c => new UnreadChatItemViewModel
             {
                 ChatName = c.ChatName,
@@ -324,30 +351,25 @@ public partial class MainViewModel
             unreadChatCount = titleUnread;
         }
 
-        if (chats.Count > unreadChatCount && unreadChatCount > 0)
-            unreadChatCount = chats.Count;
-        else if (unreadChatCount == 0 && chats.Count > 0)
-            unreadChatCount = chats.Count;
+        var namedUnread = chats.Count(c => c.UnreadCount > 0);
+        if (unreadChatCount == 0 && namedUnread > 0)
+            unreadChatCount = namedUnread;
+        else if (unreadChatCount > 0 && namedUnread > 0 && namedUnread < unreadChatCount)
+            unreadChatCount = namedUnread;
         else if (chats.Count == 0 && titleUnread == 0 &&
                  !scan.Source.Contains("GreenBadge", StringComparison.OrdinalIgnoreCase))
             unreadChatCount = 0;
 
         var detailText = BuildUnreadChatsDetailText(chats, unreadChatCount);
-        var namedUnread = chats.Count(c => c.UnreadCount > 0);
+        namedUnread = chats.Count(c => c.UnreadCount > 0);
         string? error = null;
-        if (namedUnread == 0)
+        if (!string.IsNullOrWhiteSpace(scan.FailureReason))
         {
-            if (unreadChatCount > 0)
-            {
-                error = scan.FailureReason ??
-                        "Unread chats detected — keep the WhatsApp chat list visible in the sidebar and click Refresh again.";
-            }
-            else
-            {
-                error = scan.FailureReason ?? (passiveEstimate
-                    ? "Click Refresh incoming list to scan WhatsApp sidebar."
-                    : "Sidebar OCR did not detect unread chats.");
-            }
+            error = scan.FailureReason;
+        }
+        else if (namedUnread == 0 && unreadChatCount > 0)
+        {
+            error = "Unread chats detected — keep the WhatsApp chat list visible in the sidebar and click Refresh again.";
         }
 
         return new WhatsAppUnreadUiSnapshot
@@ -407,12 +429,24 @@ public partial class MainViewModel
 
     private long ResolveWhatsAppHandleForOperations()
     {
+        if (_pinnedWhatsAppOperationsHandle > 0)
+        {
+            var pinned = _whatsAppSidebarScanner.ResolveWhatsAppHandle(_pinnedWhatsAppOperationsHandle);
+            if (pinned > 0 && IsBoundWhatsAppHandle(pinned))
+                return pinned;
+
+            _pinnedWhatsAppOperationsHandle = 0;
+        }
+
         if (SelectedWindow is { Handle: > 0 } selected &&
             IsWhatsAppObservationTarget(selected.ProcessName, selected.Title))
         {
             var fromSelected = _whatsAppSidebarScanner.ResolveWhatsAppHandle(selected.Handle);
             if (fromSelected > 0)
+            {
+                _pinnedWhatsAppOperationsHandle = fromSelected;
                 return fromSelected;
+            }
         }
 
         var preferred = TryGetPreferredWhatsAppWindowHandle();
@@ -420,14 +454,39 @@ public partial class MainViewModel
         {
             var fromPreferred = _whatsAppSidebarScanner.ResolveWhatsAppHandle(preferred);
             if (fromPreferred > 0)
+            {
+                _pinnedWhatsAppOperationsHandle = fromPreferred;
                 return fromPreferred;
+            }
         }
 
         var resolved = _whatsAppSidebarScanner.ResolveWhatsAppHandle(null);
         if (resolved > 0)
+        {
+            _pinnedWhatsAppOperationsHandle = resolved;
             return resolved;
+        }
 
         return TryGetDiscoveryWhatsAppHandleFallback();
+    }
+
+    private bool IsBoundWhatsAppHandle(long handle)
+    {
+        if (handle <= 0)
+            return false;
+
+        var fromActive = ActiveWindows.FirstOrDefault(w => w.Handle == handle);
+        if (fromActive is not null)
+            return IsWhatsAppObservationTarget(fromActive.ProcessName, fromActive.Title);
+
+        var fromSelected = SelectedApplicationWindows.FirstOrDefault(w => w.Handle == handle);
+        if (fromSelected is not null)
+            return IsWhatsAppObservationTarget(fromSelected.ProcessName, fromSelected.Title);
+
+        var snapshot = _discoveryEngine.CurrentSnapshot;
+        var fromSnapshot = snapshot?.Windows.FirstOrDefault(w => w.Handle == handle);
+        return fromSnapshot is not null &&
+               IsWhatsAppObservationTarget(fromSnapshot.ProcessName, fromSnapshot.Title);
     }
 
     private long TryGetDiscoveryWhatsAppHandleFallback()
@@ -445,8 +504,6 @@ public partial class MainViewModel
             var resolved = _whatsAppSidebarScanner.ResolveWhatsAppHandle(window.Handle);
             if (resolved > 0)
                 return resolved;
-
-            return window.Handle;
         }
 
         return 0;
@@ -460,8 +517,7 @@ public partial class MainViewModel
             return false;
         }
 
-        return snapshot.Chats.Count > 0 ||
-               (snapshot.UnreadChatCount > 0 && string.IsNullOrWhiteSpace(snapshot.Error));
+        return snapshot.Chats.Count > 0;
     }
 
     private void ClearStaleWhatsAppUnreadCache()
@@ -614,22 +670,20 @@ public partial class MainViewModel
 
     private IEnumerable<string> EnumerateWhatsAppWindowTitles(long handle)
     {
-        foreach (var window in ActiveWindows.Where(w => IsWhatsAppProcess(w.ProcessName)))
+        if (handle <= 0)
+            yield break;
+
+        foreach (var window in ActiveWindows.Where(w => w.Handle == handle))
             yield return window.Title;
 
-        foreach (var window in SelectedApplicationWindows.Where(w => IsWhatsAppProcess(w.ProcessName)))
+        foreach (var window in SelectedApplicationWindows.Where(w => w.Handle == handle))
             yield return window.Title;
 
         var snapshot = _discoveryEngine.CurrentSnapshot;
         if (snapshot is not null)
         {
-            foreach (var window in snapshot.Windows.Where(w =>
-                         w.Handle == handle ||
-                         IsWhatsAppProcess(w.ProcessName) ||
-                         w.Title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase)))
-            {
+            foreach (var window in snapshot.Windows.Where(w => w.Handle == handle))
                 yield return window.Title;
-            }
         }
     }
 
@@ -647,8 +701,9 @@ public partial class MainViewModel
             return WhatsAppChatName;
 
         var title = SelectedApplicationWindows
-            .Where(w => IsWhatsAppProcess(w.ProcessName) && w.Handle > 0)
+            .Where(w => w.Handle > 0 && IsWhatsAppObservationTarget(w.ProcessName, w.Title))
             .OrderByDescending(w => w.IsActive)
+            .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title))
             .Select(w => w.Title)
             .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
 
@@ -656,8 +711,9 @@ public partial class MainViewModel
         {
             var snapshot = _discoveryEngine.CurrentSnapshot;
             title = snapshot?.Windows
-                .Where(w => w.Handle == handle || IsWhatsAppProcess(w.ProcessName))
+                .Where(w => w.Handle == handle || IsWhatsAppObservationTarget(w.ProcessName, w.Title))
                 .OrderByDescending(w => w.IsActive)
+                .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title))
                 .Select(w => w.Title)
                 .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
         }

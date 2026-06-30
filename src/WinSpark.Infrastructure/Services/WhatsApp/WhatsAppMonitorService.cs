@@ -49,7 +49,7 @@ public sealed class WhatsAppMonitorService : IWhatsAppMonitorService
 
         var session = _sessionService.Current;
         if (session?.IsCaptured == true &&
-            session.ThreadMessages.Count > 0 &&
+            (session.ThreadMessages.Count > 0 || session.LastMessages.Count > 0) &&
             DateTime.UtcNow - session.CaptureTimestampUtc <= FreshSessionReuseWindow)
         {
             return BuildMonitorResult(session.ThreadMessages.ToList(), ResolveChatId(chatId ?? session.ChatId));

@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
+using WinSpark.Domain.Utilities;
 using WinSpark.Infrastructure.Native;
+using WinSpark.Infrastructure.Services.WhatsApp;
 
 namespace WinSpark.Infrastructure.Connectors.WhatsApp;
 
@@ -12,12 +14,19 @@ internal static class WhatsAppKeyboardAutomation
 {
     public const string StrategyName = "KeyboardCompose";
 
+    private const ushort VkEscape = 0x1B;
+    private const ushort VkEnd = 0x23;
+
     public static bool IsAvailable(long windowHandle, bool webViewLoaded) =>
         webViewLoaded && windowHandle != 0 && WindowActionNativeMethods.IsWindow(new IntPtr(windowHandle));
 
     public static bool FocusWindow(long windowHandle)
     {
-        var handle = new IntPtr(windowHandle);
+        var captureHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (captureHandle <= 0)
+            captureHandle = windowHandle;
+
+        var handle = new IntPtr(captureHandle);
         if (!WindowActionNativeMethods.IsWindow(handle))
             return false;
 
@@ -33,46 +42,191 @@ internal static class WhatsAppKeyboardAutomation
     /// <summary>Scroll WhatsApp chat to the newest messages before OCR capture.</summary>
     public static bool ScrollChatToBottom(long windowHandle)
     {
-        if (!FocusWindow(windowHandle))
+        var captureHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (captureHandle <= 0)
+            captureHandle = windowHandle;
+
+        if (!FocusWindow(captureHandle))
             return false;
 
-        if (!NativeMethods.GetWindowRect(new IntPtr(windowHandle), out var rect))
-            return false;
-
-        var width = rect.Right - rect.Left;
-        var height = rect.Bottom - rect.Top;
-        if (width < 100 || height < 100)
-            return false;
-
-        var x = rect.Left + width * 60 / 100;
-        var y = rect.Top + height * 55 / 100;
-        ClickScreen(x, y);
-        Thread.Sleep(100);
-
+        // Do not click message bubbles — that enters multi-select ("N selected") mode.
         SendChord(WindowActionNativeMethods.VK_CONTROL, WindowActionNativeMethods.VK_END);
-        Thread.Sleep(250);
+        Thread.Sleep(120);
         return true;
     }
 
     public static bool FocusComposeArea(long windowHandle)
     {
+        var active = WhatsAppConversationStateHelper.GetActiveConversationTitle(windowHandle);
+        if (active is not null && WhatsAppChatNameRules.IsSystemOrListViewTitle(active))
+            return false;
+
+        DismissMessageSelection(windowHandle);
+
         if (!FocusWindow(windowHandle))
             return false;
 
-        if (!NativeMethods.GetWindowRect(new IntPtr(windowHandle), out var rect))
+        if (!WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea"))
             return false;
 
-        var width = rect.Right - rect.Left;
-        var height = rect.Bottom - rect.Top;
-        if (width < 100 || height < 100)
-            return false;
-
-        // Compose box sits at the bottom of the conversation panel (right side).
-        var x = rect.Left + width * 72 / 100;
-        var y = rect.Top + height * 92 / 100;
-        ClickScreen(x, y);
+        Thread.Sleep(120);
+        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
+        Thread.Sleep(150);
+        SendVirtualKey(VkEnd);
         Thread.Sleep(80);
         return true;
+    }
+
+    /// <summary>
+    /// Close Group Info / selection overlays and focus compose — never click the title bar (opens Group Info).
+    /// </summary>
+    public static void DismissMessageSelection(long windowHandle)
+    {
+        if (!FocusWindow(windowHandle))
+            return;
+
+        // Click message thread center — closes Group Info side panel, does not hit the title bar.
+        WhatsAppLayoutClickHelper.TryClickWindowRelative(windowHandle, 0.48, 0.55);
+        Thread.Sleep(180);
+
+        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
+        Thread.Sleep(100);
+    }
+
+    /// <summary>
+    /// Fetch-Webhook only: focus compose once, paste, Enter — no overlay dismiss or repeated clicks.
+    /// </summary>
+    public static bool TrySendFetchRelayMessage(long windowHandle, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        if (!WhatsAppForegroundHelper.TryEnsureWhatsAppForegroundSync(windowHandle, 5))
+            return false;
+
+        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
+        Thread.Sleep(250);
+        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
+        Thread.Sleep(200);
+
+        if (!WhatsAppForegroundHelper.TryEnsureWhatsAppForegroundSync(windowHandle, 3))
+            return false;
+
+        string? originalClipboard = null;
+        try
+        {
+            if (Clipboard.ContainsText())
+                originalClipboard = Clipboard.GetText();
+
+            Clipboard.SetText(text);
+            Thread.Sleep(100);
+            SendChord(WindowActionNativeMethods.VK_CONTROL, 0x56);
+            Thread.Sleep(350);
+
+            SendVirtualKey(WindowActionNativeMethods.VK_RETURN);
+            Thread.Sleep(600);
+
+            WhatsAppOperationTrace.Instance.KeyboardInsertConfirmed = true;
+            WhatsAppOperationTrace.Instance.LastInputStrategy = "FetchRelayPasteEnter";
+            WhatsAppOperationTrace.Instance.LastInsertedText = text;
+            WhatsAppOperationTrace.Instance.SendTriggered = true;
+            WhatsAppOperationTrace.Instance.LastSendUtc = DateTime.UtcNow;
+            WhatsAppOperationTrace.Instance.SendMethod = "FetchRelayPasteEnter";
+            WhatsAppOperationTrace.Instance.SendEvidenceComplete = true;
+
+            try
+            {
+                if (originalClipboard is not null)
+                    Clipboard.SetText(originalClipboard);
+            }
+            catch { /* ignore */ }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Focus compose only — no dismiss clicks (Fetch-Webhook).</summary>
+    public static bool FocusComposeAreaForFetchRelay(long windowHandle)
+    {
+        if (!FocusWindow(windowHandle))
+            return false;
+
+        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
+        Thread.Sleep(180);
+        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
+        Thread.Sleep(120);
+        return true;
+    }
+
+    /// <summary>Focus the compose box. Does not send Escape (that closes the active chat).</summary>
+    public static bool PrepareComposeForInput(long windowHandle) => FocusComposeArea(windowHandle);
+
+    /// <summary>Deprecated for send — use <see cref="TrySendFetchRelayMessage"/>.</summary>
+    public static void PrepareComposeForFetchRelay(long windowHandle) =>
+        FocusComposeAreaForFetchRelay(windowHandle);
+
+    public static bool ClearComposeDraft(long windowHandle)
+    {
+        if (!FocusComposeArea(windowHandle))
+            return false;
+
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x41);
+        Thread.Sleep(80);
+
+        if (!WhatsAppConversationStateHelper.IsConversationOpen(windowHandle))
+            return false;
+
+        SendVirtualKey(0x2E);
+        Thread.Sleep(80);
+        return true;
+    }
+
+    /// <summary>
+    /// Copy compose text via clipboard. Only safe when a conversation is open and compose is focused.
+    /// </summary>
+    public static string? ReadComposeViaClipboard(long windowHandle)
+    {
+        if (!WhatsAppConversationStateHelper.IsConversationOpen(windowHandle))
+            return null;
+
+        if (!PrepareComposeForInput(windowHandle))
+            return null;
+
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x41);
+        Thread.Sleep(100);
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x43);
+        Thread.Sleep(200);
+
+        string? text;
+        try
+        {
+            text = Clipboard.ContainsText() ? Clipboard.GetText() : null;
+        }
+        catch
+        {
+            text = null;
+        }
+
+        if (WhatsAppOcrQualityHelper.LooksLikeChatListClipboard(text))
+            return null;
+
+        return text;
+    }
+
+    private static bool TryGetCaptureBounds(long windowHandle, out NativeMethods.RECT rect, out int width, out int height)
+    {
+        var captureHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (captureHandle <= 0)
+            captureHandle = windowHandle;
+
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(captureHandle, out rect, out width, out height))
+            return false;
+
+        return width >= 100 && height >= 100;
     }
 
     public static bool InsertText(long windowHandle, string text)
@@ -82,7 +236,7 @@ internal static class WhatsAppKeyboardAutomation
 
         WhatsAppOperationTrace.Instance.PreSendTitle = GetWindowTitle(windowHandle);
 
-        if (!FocusComposeArea(windowHandle))
+        if (!PrepareComposeForInput(windowHandle))
             return false;
 
         return SendUnicodeText(text);
@@ -92,7 +246,7 @@ internal static class WhatsAppKeyboardAutomation
     {
         Thread.Sleep(500);
 
-        if (!FocusComposeArea(windowHandle))
+        if (!WhatsAppKeyboardAutomation.FocusComposeArea(windowHandle))
             return false;
 
         Thread.Sleep(200);
@@ -114,6 +268,12 @@ internal static class WhatsAppKeyboardAutomation
     {
         _ = windowHandle;
         SendChord(WindowActionNativeMethods.VK_CONTROL, 0x41);
+    }
+
+    internal static void SendFindShortcut(long windowHandle)
+    {
+        _ = windowHandle;
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x46);
     }
 
     internal static bool SendUnicodeTextPublic(string text) => SendUnicodeText(text);

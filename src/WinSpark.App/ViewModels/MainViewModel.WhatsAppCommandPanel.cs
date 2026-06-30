@@ -64,6 +64,8 @@ public partial class MainViewModel
 
 
 
+    public bool ShowWhatsAppManualUnreadPanel => !IsWhatsAppFetchRelayEnabled;
+
     partial void OnSelectedAppIsWhatsAppChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowObservationPanel));
@@ -112,13 +114,17 @@ public partial class MainViewModel
         var isWhatsApp = IsWhatsAppObservationTarget(processName, title);
 
         if (isWhatsApp)
-
+        {
             ShowAdvancedPlatformTabs = false;
-
-
+            if (SelectedWindow is { Handle: > 0 })
+            {
+                var resolved = _whatsAppSidebarScanner.ResolveWhatsAppHandle(SelectedWindow.Handle);
+                if (resolved > 0)
+                    _pinnedWhatsAppOperationsHandle = resolved;
+            }
+        }
 
         SelectedAppIsWhatsApp = isWhatsApp;
-
     }
 
 

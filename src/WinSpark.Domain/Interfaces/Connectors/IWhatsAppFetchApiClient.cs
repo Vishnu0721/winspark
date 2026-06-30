@@ -1,0 +1,27 @@
+using WinSpark.Domain.Models.Connectors;
+
+namespace WinSpark.Domain.Interfaces.Connectors;
+
+public interface IWhatsAppFetchApiClient
+{
+    Task<WhatsAppFetchApiResult> FetchAsync(string fetchUrl, string apiKey, CancellationToken cancellationToken);
+}
+
+public interface IWhatsAppGroupSender
+{
+    Task<WhatsAppGroupBindingResolveResult> ResolveGroupBindingAsync(
+        string groupName,
+        CancellationToken cancellationToken = default);
+
+    Task<WhatsAppGroupSendResult> SendToGroupAsync(
+        string groupName,
+        string messageText,
+        CancellationToken cancellationToken = default);
+
+    void ForgetGroupBinding(string groupName);
+
+    /// <summary>Clears in-memory "chat already open" session state for one group (pause/resume).</summary>
+    void ResetGroupSendSession(string groupName);
+
+    void ResetRelaySendTarget();
+}

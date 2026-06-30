@@ -8,6 +8,8 @@ public interface IWhatsAppSidebarScanner
 
     int EstimateUnreadFromNotifications();
 
+    void InvalidateCache(long? handle = null);
+
     Task<WhatsAppSidebarScanResult> ScanAsync(
         long? windowHandle = null,
         bool requireForegroundCapture = false,

@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using CommunityToolkit.Mvvm.Input;
 using WinSpark.AI.Services.Conversation;
-using WinSpark.Domain.Constants;
+using WinSpark.Infrastructure.Connectors.WhatsApp;
 using WinSpark.Domain.Entities;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Connectors;
@@ -87,19 +87,54 @@ public partial class MainViewModel
     private Task AnalyzeWhatsAppConversationAsync() =>
         RunSafeAsync(() => AnalyzeWhatsAppConversationCoreAsync(), msg => WhatsAppIntelligenceStatus = msg, "WhatsApp conversation analysis");
 
-    private async Task AnalyzeWhatsAppConversationCoreAsync(string? explicitChatId = null)
+    private async Task AnalyzeWhatsAppConversationCoreAsync(string? explicitChatId = null, bool respectAwaitingSender = false)
     {
         var trace = new AnalyzePipelineTrace();
         await _dispatcher.InvokeAsync(() => IsAnalyzingWhatsAppConversation = true);
         try
         {
+            await SyncWhatsAppActiveChatNameAsync().ConfigureAwait(false);
+
             var chatId = !string.IsNullOrWhiteSpace(explicitChatId)
                 ? explicitChatId
                 : GetCurrentWhatsAppChatId();
+
+            var wasAwaitingSender = IsChatAwaitingSenderReply(chatId);
+            if (respectAwaitingSender)
+                await ReconcileAwaitingSenderRepliesAsync().ConfigureAwait(false);
+
+            if (respectAwaitingSender && ShouldSkipAutoAnalyzeForAwaitingSender(chatId))
+            {
+                await _dispatcher.InvokeAsync(() =>
+                    WhatsAppIntelligenceStatus =
+                        $"Waiting for a new message from {chatId} before analyzing again.");
+                return;
+            }
+
             var captureHandle = ResolveSelectedWhatsAppHandle();
+
+            if (captureHandle is > 0 && !WhatsAppConversationStateHelper.IsConversationOpen(captureHandle.Value))
+            {
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    WhatsAppChatName = chatId;
+                    WhatsAppIntelligenceStatus =
+                        "No chat open in WhatsApp — click Open on an unread chat to capture messages.";
+                    WhatsAppExtractionStatus =
+                        "WhatsApp is on the home screen (Send document / Add contact). Open a chat first.";
+                    WhatsAppLatestMessage = string.Empty;
+                    WhatsAppDraftReplyText = string.Empty;
+                });
+                return;
+            }
+
             await _dispatcher.InvokeAsync(() => WhatsAppChatName = chatId);
 
-            var session = await _whatsAppPipeline.CaptureConversationAsync(chatId, captureHandle).ConfigureAwait(false);
+            var useFreshCapture = wasAwaitingSender && !IsChatAwaitingSenderReply(chatId);
+            var session = await _whatsAppPipeline.CaptureConversationAsync(
+                chatId,
+                captureHandle,
+                useCachedCaptureIfFresh: !useFreshCapture).ConfigureAwait(false);
 
             if (session?.UsedCachedCapture == true)
                 _logger.LogInformation(
@@ -136,7 +171,9 @@ public partial class MainViewModel
                         ? "LowQualityCapture"
                         : failReason.ToString();
                     WhatsAppCaptureTraceText = session?.CaptureTraceText ?? string.Empty;
-                    WhatsAppExtractionStatus = $"Capture failed — {failReason}";
+                    WhatsAppExtractionStatus = !string.IsNullOrWhiteSpace(session?.ProcessingSkipReason)
+                        ? session.ProcessingSkipReason!
+                        : $"Capture failed — {failReason}";
                     WhatsAppCaptureDebug = session is not null
                         ? BuildCaptureDebugText(session)
                         : "WhatsApp window not found. Open WhatsApp Desktop first.";
@@ -184,8 +221,34 @@ public partial class MainViewModel
                     ApplySessionToCaptureDebug(session);
                     WhatsAppExtractionStatus = session.ProcessingSkipReason!;
                     WhatsAppLatestMessage = session.LatestMessage;
+                    if (respectAwaitingSender)
+                    {
+                        WhatsAppAutoLoopStatus =
+                            $"Auto queue — no new message from {chatId} yet. Waiting for sender reply…";
+                    }
                 });
                 return;
+            }
+
+            if (respectAwaitingSender &&
+                IsChatAwaitingSenderReply(chatId) &&
+                !HasNewIncomingSinceReply(chatId, session.LatestMessage))
+            {
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    ApplySessionToCaptureDebug(session);
+                    WhatsAppExtractionStatus = "No new incoming message since your last reply.";
+                    WhatsAppLatestMessage = session.LatestMessage;
+                    WhatsAppAutoLoopStatus =
+                        $"Auto queue — waiting for a new message from {chatId}…";
+                });
+                return;
+            }
+
+            if (IsChatAwaitingSenderReply(chatId) &&
+                HasNewIncomingSinceReply(chatId, session.LatestMessage))
+            {
+                ClearChatAwaitingSenderReply(chatId);
             }
 
             if (!WhatsAppOcrQualityHelper.IsValidIncomingReplyTarget(session.LatestMessage))
@@ -238,59 +301,38 @@ public partial class MainViewModel
                 Truncate(session.LatestMessage, 80));
 
             trace.Context = "PASS";
-
-            var priorMessages = session.LastMessages
-                .Where(m => !string.Equals(m.Trim(), session.LatestMessage.Trim(), StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            _gptService.Context.Clear();
-            if (session.ThreadMessages.Count > 0)
-                _gptService.Context.LoadWhatsAppThread(session.ThreadMessages);
-
-            _logger.LogInformation(
-                "Analyze pipeline — GPT context thread={ThreadCount} priorStrings={PriorCount}",
-                session.ThreadMessages.Count,
-                priorMessages.Count);
-
-            var gptResult = await _gptService.GenerateReplyAsync(session.LatestMessage, priorMessages).ConfigureAwait(false);
-            trace.GptRequest = gptResult.GptRequestStage;
-            trace.GptResponse = gptResult.GptResponseStage;
-            trace.PromptLength = gptResult.PromptLength;
             trace.HistoryCount = session.ThreadMessages.Count > 0
                 ? session.ThreadMessages.Count
-                : priorMessages.Count;
-            trace.RequestSent = gptResult.GptRequestStage == "PASS";
-            trace.ResponseLength = gptResult.ResponseLength;
-            trace.ResponsePreview = gptResult.ResponsePreview;
+                : session.LastMessages.Count;
 
-            _logger.LogInformation(
-                "Analyze pipeline — {Summary}",
-                gptResult.ToSummaryLine());
+            await _dispatcher.InvokeAsync(() =>
+                WhatsAppIntelligenceStatus = "Captured — generating reply…");
 
-            // The intelligence workflow runs its own monitor detection internally, and the final
-            // bundle update below refreshes the same UI fields ApplyMonitorResult would set. Calling
-            // the monitor here too triggered a second redundant full OCR capture per analyze.
+            var workflowStarted = DateTime.UtcNow;
             var bundle = await _conversationIntelligence.AnalyzeWhatsAppConversationAsync(chatId).ConfigureAwait(false);
+            _logger.LogInformation(
+                "Analyze pipeline — workflow completed in {ElapsedMs}ms",
+                (DateTime.UtcNow - workflowStarted).TotalMilliseconds);
             _activeIntelligenceBundle = bundle;
+
+            var workflowTrace = bundle.PipelineTrace;
+            trace.GptRequest = workflowTrace.GptRequest;
+            trace.GptResponse = workflowTrace.GptResponse;
+            trace.PromptLength = workflowTrace.PromptLength;
+            trace.RequestSent = workflowTrace.RequestSent;
+            trace.ResponseLength = workflowTrace.ResponseLength;
+            trace.ResponsePreview = workflowTrace.ResponsePreview;
 
             trace.LatestMessage = string.IsNullOrWhiteSpace(bundle.Context.LatestMessage)
                 ? session.LatestMessage
                 : bundle.Context.LatestMessage;
             trace.MessageCount = Math.Max(trace.MessageCount, bundle.Context.PreviousMessages.Count + 1);
 
-            if (!gptResult.Success)
-            {
-                var workflowTrace = bundle.PipelineTrace;
-                if (trace.GptRequest != "PASS")
-                {
-                    trace.GptRequest = workflowTrace.GptRequest;
-                    trace.GptResponse = workflowTrace.GptResponse;
-                    trace.PromptLength = workflowTrace.PromptLength;
-                    trace.RequestSent = workflowTrace.RequestSent;
-                    trace.ResponseLength = workflowTrace.ResponseLength;
-                    trace.ResponsePreview = workflowTrace.ResponsePreview;
-                }
-            }
+            _logger.LogInformation(
+                "Analyze pipeline — workflow reply source={Source}, gpt={GptRequest}/{GptResponse}",
+                bundle.Reply.Source,
+                workflowTrace.GptRequest,
+                workflowTrace.GptResponse);
 
             if (string.IsNullOrWhiteSpace(bundle.Context.LatestMessage) && string.IsNullOrWhiteSpace(session.LatestMessage))
             {
@@ -303,9 +345,7 @@ public partial class MainViewModel
                 return;
             }
 
-            var replyBody = gptResult.Success && !string.IsNullOrWhiteSpace(gptResult.Reply)
-                ? ReplyGenerationService.ExtractReplyText(gptResult.Reply).Trim()
-                : ReplyGenerationService.ExtractReplyText(bundle.Reply.Body).Trim();
+            var replyBody = ReplyGenerationService.ExtractReplyText(bundle.Reply.Body).Trim();
             if (IsPromptFragmentReply(replyBody))
             {
                 _logger.LogWarning("Reply generation returned prompt fragment — cleared draft");
@@ -352,11 +392,9 @@ public partial class MainViewModel
             trace.ReplyValidation = replyOk ? "PASS" : "FAIL";
             if (trace.ReplyValidation == "FAIL")
             {
-                trace.FailureReason = gptResult.Success
+                trace.FailureReason = string.IsNullOrWhiteSpace(bundle.Reply.Reasoning)
                     ? replyFail
-                    : string.IsNullOrWhiteSpace(bundle.Reply.Reasoning)
-                        ? replyFail
-                        : bundle.Reply.Reasoning;
+                    : bundle.Reply.Reasoning;
                 if (replyBody.Length > 0)
                 {
                     trace.ResponsePreview = replyBody.Length <= 200 ? replyBody : replyBody[..200];
@@ -449,8 +487,8 @@ public partial class MainViewModel
                     : trace.FailureReason;
             });
 
-            await RefreshReplyAnalyticsSummaryAsync().ConfigureAwait(false);
-            await RefreshAutomationTimelineAsync().ConfigureAwait(false);
+            _ = RefreshReplyAnalyticsSummaryAsync();
+            _ = RefreshAutomationTimelineAsync();
         }
         catch (Exception ex)
         {
@@ -549,10 +587,29 @@ public partial class MainViewModel
             AutomationTimelineStage.DraftApproved,
             Truncate(WhatsAppDraftReplyText, 120)).ConfigureAwait(false);
 
+        await _dispatcher.InvokeAsync(() =>
+            WhatsAppIntelligenceStatus = "Sending reply to WhatsApp…");
+
         var send = await _whatsAppPipeline.ApproveAndSendAsync(WhatsAppDraftReplyText).ConfigureAwait(false);
+        MarkWhatsAppSendCompleted();
+        await _dispatcher.InvokeAsync(ActivateWinSparkMainWindow);
         await _dispatcher.InvokeAsync(() => ApplySendResult(send));
         if (!send.Sent)
+        {
+            await _dispatcher.InvokeAsync(ActivateWinSparkMainWindow);
+            await NotifyWhatsAppAutoLoopSendFailedAsync().ConfigureAwait(false);
             return;
+        }
+
+        var chatName = await _dispatcher.InvokeAsync(() => WhatsAppChatName);
+        var repliedToMessage = await _dispatcher.InvokeAsync(() => WhatsAppLatestMessage);
+        MarkChatAwaitingSenderReply(chatName, repliedToMessage);
+        _logger.LogInformation(
+            "WhatsApp reply sent to {ChatName} — verified={Verified}, status={Status}",
+            chatName,
+            send.Verified,
+            send.Status);
+        SuppressWhatsAppActivityHandling(TimeSpan.FromSeconds(90));
 
         var openBefore = _commitmentTracker.GetOpen(WhatsAppChatName).Count;
         _commitmentTracker.MarkCommitmentIfDetected(WhatsAppDraftReplyText, WhatsAppChatName);

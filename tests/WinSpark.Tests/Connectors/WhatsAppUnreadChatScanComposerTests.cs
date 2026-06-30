@@ -56,6 +56,45 @@ public sealed class WhatsAppUnreadChatScanComposerTests
     }
 
     [Fact]
+    public void Compose_AlignsUiaMergeRowsWhenBadgeDigitMissing()
+    {
+        var uiaMergeRows = new List<WhatsAppChatListUiAutomation.UnreadChatRow>
+        {
+            new("Pravallika", 0, 120, 250, "Okasari kanuko"),
+            new("KTC JOBS", 0, 120, 330, "New openings"),
+            new("Meta AI", 0, 120, 410, "Hello")
+        };
+
+        var badges = new List<WhatsAppGreenBadgeHit>
+        {
+            new() { CenterX = 200, CenterY = 250, UnreadCount = 1 },
+            new() { CenterX = 200, CenterY = 330, UnreadCount = 5 },
+            new() { CenterX = 200, CenterY = 410, UnreadCount = 1 }
+        };
+
+        var screenRect = new NativeMethods.RECT { Left = 10, Top = 20, Right = 1010, Bottom = 820 };
+        var result = WhatsAppUnreadChatScanComposer.Compose(
+            [],
+            WhatsAppUnreadChatSummary.Empty,
+            badges,
+            screenRect,
+            windowWidth: 1000,
+            windowHeight: 800,
+            openChatName: null,
+            navBadgeHint: 7,
+            focused: true,
+            sourcePrefix: "Test",
+            rawOcrText: string.Empty,
+            diagnosticImagePath: null,
+            uiaMergeRows);
+
+        Assert.Equal(3, result.Chats.Count);
+        Assert.Contains(result.Chats, c => c.ChatName.Contains("Pravallika", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Chats, c => c.ChatName.Contains("KTC", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Chats, c => c.ChatName.Contains("Meta AI", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Compose_ExcludesOpenConversation()
     {
         var uiaRows = new List<WhatsAppChatListUiAutomation.UnreadChatRow>

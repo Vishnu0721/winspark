@@ -32,6 +32,39 @@ internal static class WhatsAppCaptureHandleResolver
         return handle > 0;
     }
 
+    /// <summary>
+    /// WebView2 hosts carry the best title but the outer Root shell has reliable screen bounds for OCR.
+    /// </summary>
+    public static long ResolveCaptureBoundsHandle(long? preferredHandle = null)
+    {
+        var observation = Resolve(preferredHandle);
+        if (observation <= 0)
+            return 0;
+
+        if (!WhatsAppWindowTitles.IsWebViewHostProcess(GetProcessName(observation)))
+            return observation;
+
+        long bestHandle = observation;
+        var bestArea = 0L;
+        foreach (var (handle, _) in RankWhatsAppHandles(preferredHandle ?? observation))
+        {
+            if (!WhatsAppProcessHelper.IsDesktopProcessName(GetProcessName(handle)))
+                continue;
+
+            if (!TryGetScreenBounds(handle, out _, out var w, out var h))
+                continue;
+
+            var area = (long)w * h;
+            if (area > bestArea)
+            {
+                bestArea = area;
+                bestHandle = handle;
+            }
+        }
+
+        return bestHandle;
+    }
+
     public static long GetMainWindowHandle()
     {
         var best = FindBestWhatsAppWindow();
@@ -81,7 +114,7 @@ internal static class WhatsAppCaptureHandleResolver
                 return;
 
             var sizeScore = hasBounds ? w * h / 1000 : isMinimized ? 250 : 0;
-            var score = bonus + WhatsAppWindowTitles.ScoreChatWindow(GetWindowTitle(handle)) + sizeScore;
+            var score = bonus + WhatsAppWindowTitles.ScoreObservationWindow(GetProcessName(handle), GetWindowTitle(handle)) + sizeScore;
             if (!results.TryGetValue(handle, out var existing) || score > existing)
                 results[handle] = score;
         }
@@ -142,6 +175,8 @@ internal static class WhatsAppCaptureHandleResolver
             }
 
             var title = GetWindowTitle(hWnd.ToInt64());
+            var isWebViewHost = WhatsAppWindowTitles.IsWebViewHostProcess(processName) &&
+                                title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase);
             var isWhatsAppProcess = processName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) ||
                                     whatsAppPids.Contains((int)pid);
             var isWhatsAppShell = processName.Contains("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) &&
@@ -149,29 +184,42 @@ internal static class WhatsAppCaptureHandleResolver
             var isWhatsAppHost = title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
                                  !WhatsAppWindowTitles.IsAuxiliary(title);
 
-            if (!isWhatsAppProcess && !isWhatsAppShell && !isWhatsAppHost)
+            if (!isWhatsAppProcess && !isWhatsAppShell && !isWhatsAppHost && !isWebViewHost)
                 return true;
 
             var handle = hWnd.ToInt64();
-            if (IsAuxiliaryHandle(handle) && !isWhatsAppShell && !isWhatsAppHost)
+            if (IsAuxiliaryHandle(handle) && !isWhatsAppShell && !isWhatsAppHost && !isWebViewHost)
                 return true;
 
             var isMinimized = NativeMethods.IsIconic(hWnd);
-            if (!TryGetScreenBounds(handle, out NativeMethods.RECT _, out var w, out var h) || w < 100 || h < 100)
+            var hasBounds = TryGetScreenBounds(handle, out NativeMethods.RECT _, out var w, out var h) && w >= 100 && h >= 100;
+            if (!hasBounds)
             {
-                if (!isMinimized)
+                if (isWebViewHost && !isMinimized)
+                {
+                    w = 800;
+                    h = 600;
+                }
+                else if (!isMinimized)
+                {
                     return true;
-                w = 800;
-                h = 600;
+                }
+                else
+                {
+                    w = 800;
+                    h = 600;
+                }
             }
 
-            var score = WhatsAppWindowTitles.ScoreChatWindow(title) + (w * h / 1000);
+            var score = WhatsAppWindowTitles.ScoreObservationWindow(processName, title) + (w * h / 1000);
             if (isWhatsAppShell)
                 score += 500;
             if (string.IsNullOrWhiteSpace(title) && w >= 400 && h >= 400)
                 score += 300;
             if (!requireVisible)
                 score -= 500;
+            if (isWebViewHost && !NativeMethods.IsWindowVisible(hWnd))
+                score -= 250;
 
             if (score > bestScore)
             {
@@ -338,6 +386,23 @@ internal static class WhatsAppCaptureHandleResolver
         catch
         {
             return string.Empty;
+        }
+    }
+
+    private static string? GetProcessName(long windowHandle)
+    {
+        try
+        {
+            NativeMethods.GetWindowThreadProcessId(new IntPtr(windowHandle), out var pid);
+            if (pid == 0)
+                return null;
+
+            using var proc = Process.GetProcessById((int)pid);
+            return proc.ProcessName;
+        }
+        catch
+        {
+            return null;
         }
     }
 }

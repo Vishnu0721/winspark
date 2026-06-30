@@ -77,10 +77,12 @@ public sealed class ReplyGenerationService : IReplyGenerationService
 
     public async Task<SuggestedReply> GenerateReplyAsync(
         ConversationReplyInput input,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int maxAttempts = MaxAttempts)
     {
         input = NormalizeInput(input);
         var latestMessage = input.Context.LatestMessage;
+        maxAttempts = Math.Clamp(maxAttempts, 1, MaxAttempts);
 
         var memorySnapshot = _memory.BuildHistoryPrompt(input.Context.ChatName);
 
@@ -123,7 +125,7 @@ public sealed class ReplyGenerationService : IReplyGenerationService
         var openCommitments = _commitmentTracker.GetOpen(input.Context.ChatName);
         var pendingQuestions = input.State.OpenQuestions.Select(q => q.Question).ToList();
 
-        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             var (system, _) = BuildPrompts(input, attempt, rejectionHint);
             var user = BuildContextualPrompt(latestMessage, input, pendingQuestions, openCommitments, memorySnapshot, rejectionHint);
@@ -222,7 +224,7 @@ public sealed class ReplyGenerationService : IReplyGenerationService
             };
 
             await RecordReplyDecisionAsync(
-                input, lastCall, kept, intent, validation, MaxAttempts - 1,
+                input, lastCall, kept, intent, validation, maxAttempts - 1,
                 gptRequestSent, gptResponseReceived, false, null,
                 cancellationToken).ConfigureAwait(false);
 

@@ -10,11 +10,15 @@ public interface IConversationContextService
 public interface IConversationAnalysisService
 {
     Task<ConversationAnalysisResult> AnalyzeAsync(ConversationAnalysisInput input, CancellationToken cancellationToken = default);
+    ConversationAnalysisResult AnalyzeHeuristically(ConversationAnalysisInput input);
 }
 
 public interface IReplyGenerationService
 {
-    Task<SuggestedReply> GenerateReplyAsync(ConversationReplyInput input, CancellationToken cancellationToken = default);
+    Task<SuggestedReply> GenerateReplyAsync(
+        ConversationReplyInput input,
+        CancellationToken cancellationToken = default,
+        int maxAttempts = 3);
     Task<SuggestedReply> GenerateSandboxReplyAsync(string testMessage, CancellationToken cancellationToken = default);
 }
 

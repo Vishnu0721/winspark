@@ -3,6 +3,7 @@ using System.Windows.Media;
 using WinSpark.App.ViewModels;
 using WinSpark.Domain.Interfaces.Services;
 using WinSpark.Domain.Models;
+using WinSpark.Domain.Utilities;
 using WinSpark.Infrastructure.Services;
 
 namespace WinSpark.App.Services;
@@ -40,7 +41,7 @@ public sealed class WindowPresentationMapper
         if (icon is not null)
             return icon;
 
-        if (!IsWhatsAppProcess(processName))
+        if (!IsWhatsAppRelatedProcess(processName))
             return null;
 
         var standalone = Path.Combine(
@@ -50,7 +51,7 @@ public sealed class WindowPresentationMapper
         return _iconService.GetIconForExecutable(standalone);
     }
 
-    private static bool IsWhatsAppProcess(string? processName) =>
-        !string.IsNullOrWhiteSpace(processName) &&
-        processName.Contains("whatsapp", StringComparison.OrdinalIgnoreCase);
+    private static bool IsWhatsAppRelatedProcess(string? processName) =>
+        WhatsAppProcessHelper.IsDesktopProcessName(processName) ||
+        WhatsAppWindowTitles.IsWebViewHostProcess(processName);
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 
 using Microsoft.Extensions.Logging;
@@ -324,9 +325,11 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
                 _logger.LogInformation("[SidebarScan] {DebugLine}", debugLine);
 
             var uiaRows = WhatsAppChatListUiAutomation.ExtractUnreadChatsFromList(handle);
+            var uiaMergeRows = WhatsAppChatListUiAutomation.ExtractChatListRowsForMerge(handle);
             _logger.LogInformation(
-                "[SidebarScan] UIA unread rows={Count} handle={Handle}",
+                "[SidebarScan] UIA unread rows={UnreadCount} merge rows={MergeCount} handle={Handle}",
                 uiaRows.Count,
+                uiaMergeRows.Count,
                 handle);
 
             // Tier 2 — left panel OCR (30% crop)
@@ -348,6 +351,17 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
                 await EnrichGreenBadgeCountsAsync(fullBytes, navHits.Concat(rawBadges).ToList(), cancellationToken)
                     .ConfigureAwait(false);
                 greenBadges = ConfirmGreenChatBadges(rawBadges, leftPanelOcr, windowWidth, windowHeight);
+                if (greenBadges.Count == 0 && rawBadges.Count > 0)
+                {
+                    greenBadges = rawBadges
+                        .Select(b =>
+                        {
+                            if (b.UnreadCount <= 0)
+                                b.UnreadCount = 1;
+                            return b;
+                        })
+                        .ToList();
+                }
 
                 var ocrNavBadge = WhatsAppUnreadChatListParser.HasRecognizedContent(leftPanelOcr)
                     ? WhatsAppUnreadChatListParser.ParseNavBadge(leftPanelOcr, windowWidth, windowHeight)
@@ -376,7 +390,23 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
                     focused,
                     "TieredScan",
                     leftPanelOcr.Text ?? string.Empty,
-                    diagnosticImagePath);
+                    diagnosticImagePath,
+                    uiaMergeRows);
+
+                if (bestResult.Chats.Count == 0)
+                    bestResult = await TryChatListRegionFallbackAsync(
+                        handle,
+                        screenRect,
+                        windowWidth,
+                        windowHeight,
+                        uiaRows,
+                        uiaMergeRows,
+                        openChat,
+                        navBadgeHint,
+                        focused,
+                        greenBadges,
+                        diagnosticImagePath,
+                        cancellationToken).ConfigureAwait(false);
 
                 if (!IsGoodResult(bestResult))
                 {
@@ -435,7 +465,8 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
                     focused,
                     "TieredScan+UIAOnly",
                     string.Empty,
-                    diagnosticImagePath);
+                    diagnosticImagePath,
+                    uiaMergeRows);
 
                 return EnrichResultWithFallbackChats(
                     uiaOnly,
@@ -471,7 +502,8 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
                 focused,
                 "TieredScan+OCRFallback",
                 leftPanelOcr.Text ?? string.Empty,
-                diagnosticImagePath);
+                diagnosticImagePath,
+                uiaMergeRows);
 
             if (!IsGoodResult(fallbackResult))
             {
@@ -699,7 +731,7 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
             }
 
             if (count <= 0)
-                continue;
+                count = 1;
 
             badge.UnreadCount = count;
             confirmed.Add(badge);
@@ -724,8 +756,8 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
             var parsed = WhatsAppGreenBadgeDetector.ParseBadgeDigit(ocr.Text);
             if (parsed > 0)
                 badge.UnreadCount = parsed;
-            else
-                badge.UnreadCount = 0;
+            else if (badge.UnreadCount <= 0)
+                badge.UnreadCount = 1;
         }
     }
 
@@ -1035,12 +1067,17 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
     {
         if (windowHandle is > 0)
         {
-            var resolved = WhatsAppCaptureHandleResolver.Resolve(windowHandle.Value);
-            if (WhatsAppCaptureHandleResolver.IsResolvableHandle(resolved))
-                return resolved;
+            var title = GetWindowTitle(windowHandle.Value);
+            var processName = TryGetProcessName(windowHandle.Value);
+            if (WhatsAppWindowTitles.IsObservationTarget(processName, title))
+            {
+                var resolved = WhatsAppCaptureHandleResolver.Resolve(windowHandle.Value);
+                if (WhatsAppCaptureHandleResolver.IsResolvableHandle(resolved))
+                    return resolved;
 
-            if (WhatsAppCaptureHandleResolver.IsResolvableHandle(windowHandle.Value))
-                return windowHandle.Value;
+                if (WhatsAppCaptureHandleResolver.IsResolvableHandle(windowHandle.Value))
+                    return windowHandle.Value;
+            }
         }
 
         var snapshot = _discoveryEngine.CurrentSnapshot;
@@ -1048,8 +1085,8 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
         {
             foreach (var candidate in snapshot.Windows
                          .Where(w => WhatsAppWindowTitles.IsObservationTarget(w.ProcessName, w.Title))
-                         .OrderByDescending(w => w.IsActive)
-                         .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title)))
+                         .OrderByDescending(w => WhatsAppWindowTitles.ScoreObservationWindow(w.ProcessName, w.Title))
+                         .ThenByDescending(w => w.IsActive))
             {
                 var resolved = WhatsAppCaptureHandleResolver.Resolve(candidate.Handle);
                 if (resolved <= 0)
@@ -1070,11 +1107,94 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
         return WhatsAppCaptureHandleResolver.IsResolvableHandle(main) ? main : 0;
     }
 
+    private static string? TryGetProcessName(long windowHandle)
+    {
+        try
+        {
+            NativeMethods.GetWindowThreadProcessId(new IntPtr(windowHandle), out var pid);
+            if (pid == 0)
+                return null;
 
+            using var proc = Process.GetProcessById((int)pid);
+            return proc.ProcessName;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+
+
+    private async Task<WhatsAppSidebarScanResult> TryChatListRegionFallbackAsync(
+        long handle,
+        NativeMethods.RECT screenRect,
+        int windowWidth,
+        int windowHeight,
+        IReadOnlyList<WhatsAppChatListUiAutomation.UnreadChatRow> uiaRows,
+        IReadOnlyList<WhatsAppChatListUiAutomation.UnreadChatRow> uiaMergeRows,
+        string? openChat,
+        int navBadgeHint,
+        bool focused,
+        IReadOnlyList<WhatsAppGreenBadgeHit> greenBadges,
+        string? diagnosticImagePath,
+        CancellationToken cancellationToken)
+    {
+        var chatListRegion = _layout.GetRegion(windowWidth, windowHeight, "ChatList");
+        var chatListOcrRaw = await CaptureAndOcrAsync(handle, chatListRegion, "ChatListFallback", cancellationToken)
+            .ConfigureAwait(false);
+        var chatListOcr = WhatsAppUnreadChatListParser.ShiftOcrToWindowCoordinates(
+            chatListOcrRaw,
+            chatListRegion.X,
+            chatListRegion.Y);
+
+        if (!WhatsAppUnreadChatListParser.HasRecognizedContent(chatListOcr))
+            return new WhatsAppSidebarScanResult { UnreadChatCount = navBadgeHint };
+
+        var chatListSummary = WhatsAppUnreadChatListParser.ParseFullWindow(
+            chatListOcr,
+            windowWidth,
+            windowHeight,
+            greenBadges,
+            navBadgeHint,
+            openChat);
+
+        if (chatListSummary.Chats.Count == 0)
+        {
+            var listOnly = WhatsAppUnreadChatListParser.ParseChatList(
+                chatListOcrRaw,
+                chatListRegion.Width,
+                chatListRegion.Height);
+            chatListSummary = new WhatsAppUnreadChatSummary
+            {
+                UnreadChatCount = Math.Max(navBadgeHint, listOnly.UnreadChatCount),
+                TotalUnreadMessages = listOnly.TotalUnreadMessages,
+                Chats = listOnly.Chats,
+                Confidence = listOnly.Confidence
+            };
+        }
+
+        return WhatsAppUnreadChatScanComposer.Compose(
+            uiaRows,
+            chatListSummary,
+            greenBadges,
+            screenRect,
+            windowWidth,
+            windowHeight,
+            openChat,
+            navBadgeHint,
+            focused,
+            "TieredScan+ChatListFallback",
+            chatListOcr.Text ?? string.Empty,
+            diagnosticImagePath,
+            uiaMergeRows);
+    }
 
     private static bool IsGoodResult(WhatsAppSidebarScanResult result) =>
+        result.Chats.Count > 0;
 
-        result.Chats.Count > 0 || result.UnreadChatCount > 0;
+    private static bool HasUnreadEstimate(WhatsAppSidebarScanResult result) =>
+        result.UnreadChatCount > 0;
 
 
 
@@ -1147,6 +1267,24 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
     }
 
 
+
+    public void InvalidateCache(long? handle = null)
+    {
+        lock (CacheLock)
+        {
+            if (handle is null or <= 0 ||
+                _cachedHandle == handle ||
+                _lastGoodHandle == handle)
+            {
+                _cachedResult = null;
+                _cachedHandle = 0;
+                _cachedUtc = DateTime.MinValue;
+                _lastGoodResult = null;
+                _lastGoodHandle = 0;
+                _lastGoodUtc = DateTime.MinValue;
+            }
+        }
+    }
 
     private static void StoreCache(long handle, WhatsAppSidebarScanResult result)
 

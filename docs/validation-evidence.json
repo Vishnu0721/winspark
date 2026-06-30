@@ -1,10 +1,10 @@
 {
-  "validatedAtUtc": "2026-06-14T13:04:14.4961786Z",
-  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260614-130413.db",
-  "schemaVersion": 15,
+  "validatedAtUtc": "2026-06-22T08:58:39.0340284Z",
+  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260622-085838.db",
+  "schemaVersion": 17,
   "validatorProcess": {
-    "Id": 21848,
-    "MemoryMb": 116
+    "Id": 29224,
+    "MemoryMb": 126
   },
   "notepad_e2e": {
     "1_window_detected": {
@@ -16,24 +16,24 @@
       "pass": true,
       "processes": [
         {
-          "Id": 3708,
+          "Id": 19284,
           "Name": "Notepad"
         },
         {
-          "Id": 3708,
+          "Id": 19284,
           "Name": "Notepad"
         }
       ],
-      "launchedByHarness": false
+      "launchedByHarness": true
     },
     "3_context_extracted": {
       "pass": true,
-      "Summary": "Notepad: 1 open document(s). Active: *You are an expert .NET 8 WPF engine",
-      "WindowTitle": "*You are an expert .NET 8 WPF engine - Notepad",
+      "Summary": "Notepad: 1 open document(s). Active: winspark-fetch-bindings.json",
+      "WindowTitle": "winspark-fetch-bindings.json - Notepad",
       "Properties": {
         "openDocumentCount": "1",
-        "activeDocument": "*You are an expert .NET 8 WPF engine",
-        "recentDocuments": "*You are an expert .NET 8 WPF engine; *video drive; Notepad; *share point"
+        "activeDocument": "winspark-fetch-bindings.json",
+        "recentDocuments": "winspark-fetch-bindings.json; *video drive; Notepad; index.html; *You are an expert .NET 8 WPF engine"
       }
     },
     "4_controls_discovered": {
@@ -42,18 +42,17 @@
     },
     "5_events_generated": {
       "pass": true,
-      "count": 6,
+      "count": 3,
       "types": [
         4,
-        0,
-        3,
-        2
+        2,
+        0
       ]
     },
     "6_ai_context_generated": {
       "pass": true,
-      "Summary": "Active: Cursor \u2014 GlobalUsings.cs - winspark - Cursor. 9 windows, 20 recent events.",
-      "windowCount": 9
+      "Summary": "Active: Notepad \u2014 winspark-fetch-bindings.json - Notepad. 10 windows, 20 recent events.",
+      "windowCount": 10
     },
     "7_recommendation_generated": {
       "pass": true,
@@ -85,7 +84,7 @@
     "current_folder_detection": {
       "pass": true,
       "folder": "bv793",
-      "Summary": "Explorer: bv793. 9 recent, 9 frequent folders tracked."
+      "Summary": "Explorer: bv793. 11 recent, 11 frequent folders tracked."
     },
     "workflow_detection": {
       "pass": true,
@@ -146,9 +145,9 @@
         "pass": true,
         "processes": [
           {
-            "Id": 32356,
+            "Id": 31660,
             "Name": "WhatsApp.Root",
-            "PackageName": "5319275A.WhatsAppDesktop_2.2620.102.0_x64__cv1g1gvanyjgm"
+            "PackageName": "5319275A.WhatsAppDesktop_2.2623.103.0_x64__cv1g1gvanyjgm"
           }
         ]
       },
@@ -158,7 +157,7 @@
       },
       "installed_package_api": {
         "pass": true,
-        "source": "package:5319275A.WhatsAppDesktop_2.2620.102.0_x64__cv1g1gvanyjgm"
+        "source": "package:5319275A.WhatsAppDesktop_2.2623.103.0_x64__cv1g1gvanyjgm"
       },
       "standalone_path": {
         "path": "C:\\Users\\bv793\\AppData\\Local\\WhatsApp\\WhatsApp.exe",
@@ -166,40 +165,36 @@
       },
       "window_discovery": {
         "pass": true,
-        "windowCount": 1,
+        "windowCount": 2,
         "titles": [
           {
             "Title": "WhatsApp",
+            "ProcessName": "msedgewebview2.exe",
+            "ProcessId": 21228
+          },
+          {
+            "Title": "WhatsApp",
             "ProcessName": "WhatsApp.Root.exe",
-            "ProcessId": 32356
+            "ProcessId": 31660
           }
         ]
       },
       "ui_automation": {
         "pass": true,
-        "controlCount": 20,
+        "controlCount": 16,
         "controlTypes": [
-          "Window",
-          "WhatsApp",
           "Pane",
-          "Non Client Input Sink Window",
-          "Other",
-          "System Menu Bar",
-          "MenuItem",
-          "System",
-          "Button",
-          "Restore",
-          "Maximize",
-          "Close"
+          "WhatsApp",
+          "WhatsApp - Web content"
         ],
         "hasConversationList": false,
         "hasChatWindow": true,
         "hasMessageInput": false,
-        "hasSendButton": true
+        "hasSendButton": false
       }
     },
     "installed": true,
-    "install_source": "package:5319275A.WhatsAppDesktop_2.2620.102.0_x64__cv1g1gvanyjgm",
+    "install_source": "package:5319275A.WhatsAppDesktop_2.2623.103.0_x64__cv1g1gvanyjgm",
     "running": true,
     "process_count": 1,
     "executable_path": null,
@@ -208,11 +203,11 @@
       "HasConversationList": false,
       "HasChatWindow": true,
       "HasMessageInput": false,
-      "HasSendButton": true
+      "HasSendButton": false
     },
     "application_detection": {
       "pass": true,
-      "Summary": "WhatsApp: chatting with \u0027WhatsApp\u0027."
+      "Summary": "WhatsApp: \u0027WhatsApp\u0027 \u2014 latest: Pravallika:"
     },
     "conversation_detection": {
       "pass": true,
@@ -224,7 +219,7 @@
       "heuristic": true
     },
     "conversation_summary": {
-      "Summary": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
+      "Summary": "WhatsApp: \u0027WhatsApp\u0027 \u2014 latest: Pravallika:",
       "real": true,
       "heuristic": true
     },
@@ -244,13 +239,13 @@
   "ui_automation": {
     "window_discovery": {
       "pass": true,
-      "windowCount": 10,
-      "durationMs": 80.5234
+      "windowCount": 11,
+      "durationMs": 159.1444
     },
     "ui_tree_discovery": {
       "pass": true,
       "controlCount": 49,
-      "durationMs": 85.3075
+      "durationMs": 135.1823
     },
     "control_types_found": [
       "Window",
@@ -299,7 +294,7 @@
   "ai_validation": {
     "desktop_context_engine": {
       "pass": true,
-      "Summary": "Active: Chrome \u2014 Example Domain - Google Chrome. 10 windows, 20 recent events.",
+      "Summary": "Active: WhatsApp \u2014 WhatsApp. 11 windows, 20 recent events.",
       "isMock": false
     },
     "recommendation_engine": {
@@ -327,7 +322,7 @@
       "isMock": false
     },
     "application_profiles": {
-      "count": 15,
+      "count": 19,
       "isMock": false
     },
     "workflow_detection": {
@@ -336,40 +331,40 @@
     }
   },
   "database_validation_temp_db": {
-    "Applications": 23,
-    "Events": 9893,
-    "ApplicationSnapshots": 7038,
-    "AutomationRules": 77,
+    "Applications": 26,
+    "Events": 17795,
+    "ApplicationSnapshots": 12430,
+    "AutomationRules": 107,
     "Recommendations": 0,
-    "AIMemory": 31,
+    "AIMemory": 35,
     "DetectedWorkflows": 159,
-    "WorkflowPatterns": 6716,
-    "CommunicationContexts": 8719,
-    "ConversationSummaries": 691,
+    "WorkflowPatterns": 5067,
+    "CommunicationContexts": 9417,
+    "ConversationSummaries": 753,
     "MeetingInsights": 0,
-    "ActionItems": 63,
-    "CommunicationRecommendations": 121,
-    "AgentRecommendations": 345,
+    "ActionItems": 90,
+    "CommunicationRecommendations": 141,
+    "AgentRecommendations": 354,
     "ContextSnapshots": 1,
-    "IntentHistory": 68
+    "IntentHistory": 98
   },
   "performance": {
-    "memory_mb": 155,
-    "cpu_total_ms": 10015.625,
-    "window_discovery_ms": 85,
-    "context_generation_ms": 1,
-    "recommendation_generation_ms": 0,
-    "automation_execution_ms": 2,
+    "memory_mb": 201,
+    "cpu_total_ms": 25937.5,
+    "window_discovery_ms": 214,
+    "context_generation_ms": 3,
+    "recommendation_generation_ms": 1,
+    "automation_execution_ms": 9,
     "recent_event_count": 100
   },
   "approval_flow": {
     "rule_created": {
       "pass": true,
-      "ruleId": 78
+      "ruleId": 108
     },
     "rule_persisted": {
       "pass": true,
-      "Name": "Harness approval test 130447"
+      "Name": "Harness approval test 085926"
     },
     "audit_written": {
       "pass": true
@@ -391,7 +386,7 @@
   "e2e_scenarios": {
     "scenario1_notepad": {
       "detected": true,
-      "context": "Notepad: 1 open document(s). Active: *You are an expert .NET 8 WPF engine",
+      "context": "Notepad: 1 open document(s). Active: winspark-fetch-bindings.json",
       "draftCount": 1,
       "intentDraft": true
     },
@@ -403,7 +398,7 @@
     "scenario3_whatsapp": {
       "installed": true,
       "running": true,
-      "context": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
+      "context": "WhatsApp: \u0027WhatsApp\u0027 \u2014 latest: undu 1 min an",
       "approvalFlowCodePath": true
     },
     "scenario4_outlook": {
@@ -413,25 +408,25 @@
     },
     "communication_db_populated": {
       "pass": true,
-      "CommunicationContexts": 8723
+      "CommunicationContexts": 9421
     },
     "notepad_approval_execution": {
       "pass": true,
-      "ruleId": 79
+      "ruleId": 109
     }
   },
   "production_database": {
     "path": "C:\\Users\\bv793\\AppData\\Local\\winSpark\\winspark.db",
     "exists": true,
     "record_counts": {
-      "Events": 9893,
-      "Applications": 23,
+      "Events": 17795,
+      "Applications": 26,
       "Recommendations": 0,
-      "AIMemory": 31,
-      "CommunicationContexts": 8723,
-      "AgentRecommendations": 345
+      "AIMemory": 35,
+      "CommunicationContexts": 9421,
+      "AgentRecommendations": 354
     },
-    "file_size_kb": 88724
+    "file_size_kb": 136976
   },
   "verdict": "completed"
 }

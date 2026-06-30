@@ -31,12 +31,12 @@ public static class ServiceCollectionExtensions
     {
         services.TryAddSingleton<RateLimiter>();
 
-        services.AddHttpClient(nameof(OpenAIProvider));
-        services.AddHttpClient(nameof(AnthropicProvider));
-        services.AddHttpClient(nameof(GeminiProvider));
-        services.AddHttpClient(nameof(OllamaProvider));
-        services.AddHttpClient(nameof(LocalLlmProvider));
-        services.AddHttpClient(nameof(GPT55TurboProvider));
+        services.AddHttpClient(nameof(OpenAIProvider), c => c.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(nameof(AnthropicProvider), c => c.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(nameof(GeminiProvider), c => c.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(nameof(OllamaProvider), c => c.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(nameof(LocalLlmProvider), c => c.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(nameof(GPT55TurboProvider), c => c.Timeout = TimeSpan.FromSeconds(60));
 
         services.TryAddSingleton<IEnumerable<IChatProvider>>(sp => new IChatProvider[]
         {

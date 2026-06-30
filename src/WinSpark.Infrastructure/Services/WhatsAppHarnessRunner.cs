@@ -3,6 +3,7 @@ using WinSpark.Domain.Constants;
 using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Models.Connectors;
+using WinSpark.Domain.Utilities;
 using WinSpark.Infrastructure.Connectors.WhatsApp;
 
 namespace WinSpark.Infrastructure.Services;
@@ -55,8 +56,11 @@ internal sealed class WhatsAppHarnessRunner
         await AddStep("Detect WhatsApp", async () =>
         {
             await _discoveryEngine.DiscoverAsync(cancellationToken).ConfigureAwait(false);
-            var window = _discoveryEngine.CurrentSnapshot?.Windows.FirstOrDefault(w =>
-                w.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase));
+            var window = _discoveryEngine.CurrentSnapshot?.Windows
+                .Where(w => WhatsAppWindowTitles.IsObservationTarget(w.ProcessName, w.Title))
+                .OrderByDescending(w => WhatsAppWindowTitles.ScoreObservationWindow(w.ProcessName, w.Title))
+                .ThenByDescending(w => w.IsActive)
+                .FirstOrDefault();
             var available = connector?.IsAvailable == true;
             var evidence = CapabilityEvidenceEvaluator.ForDetect(available, window?.Title);
             return (evidence, available ? HarnessStepStatus.Pass : HarnessStepStatus.Fail, available ? null : "WhatsApp window not found", 0);

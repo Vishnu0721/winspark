@@ -8,12 +8,13 @@ using WinSpark.Domain.Models.AI;
 using WinSpark.Domain.Models.Connectors;
 using WinSpark.Domain.Utilities;
 using WinSpark.Infrastructure.Connectors.WhatsApp;
+using WinSpark.Infrastructure.Native;
 
 namespace WinSpark.Infrastructure.Services.WhatsApp;
 
 public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationPipelineService
 {
-    private static readonly TimeSpan AnalyzeCaptureCacheTtl = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan AnalyzeCaptureCacheTtl = TimeSpan.FromSeconds(60);
 
     private readonly object _analyzeCacheLock = new();
     private WhatsAppConversationSession? _analyzeCaptureCache;
@@ -57,7 +58,14 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
             return null;
 
         var captureHandle = WhatsAppCaptureHandleResolver.Resolve(windowHandle ?? window.Handle);
-        var resolvedChatId = string.IsNullOrWhiteSpace(chatId) ? window.Title : chatId;
+        var resolvedChatId = !string.IsNullOrWhiteSpace(chatId)
+            ? chatId
+            : CommunicationWindowParser.ExtractConversationTitle(window.Title, "- WhatsApp");
+        if (string.IsNullOrWhiteSpace(resolvedChatId) ||
+            resolvedChatId.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase))
+        {
+            resolvedChatId = window.Title;
+        }
 
         if (useCachedCaptureIfFresh && TryGetAnalyzeCaptureCache(captureHandle, resolvedChatId, out var cached))
         {
@@ -68,8 +76,18 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
             return cachedSession;
         }
 
-        var screenOcr = await _ocrExtractor.ExtractAsync(captureHandle, cancellationToken).ConfigureAwait(false);
-        var fingerprint = await _fingerprintService.CaptureAsync(window, cancellationToken).ConfigureAwait(false);
+        if (!WhatsAppConversationStateHelper.IsConversationOpen(captureHandle))
+        {
+            var skipped = BuildNoChatOpenSession(window, captureHandle, resolvedChatId);
+            _sessionService.Set(skipped);
+            return skipped;
+        }
+
+        var screenOcr = await _ocrExtractor.ExtractAsync(
+            captureHandle,
+            cancellationToken,
+            waitForWebViewRender: !IsWhatsAppAlreadyForeground(captureHandle),
+            requireForegroundFocus: true).ConfigureAwait(false);
 
         var regionWidth = screenOcr.Trace?.RegionBounds?.MessageAreaWidth ?? 0;
         var parsedMessages = screenOcr.Messages.ToList();
@@ -115,7 +133,22 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
         if (string.IsNullOrWhiteSpace(latest))
             latest = latestSingle;
 
+        if (WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(screenOcr.RawOcrText) ||
+            WhatsAppOcrQualityHelper.LooksLikeWhatsAppWelcomeButton(latest))
+        {
+            var skipped = BuildNoChatOpenSession(
+                window,
+                captureHandle,
+                resolvedChatId,
+                "WhatsApp home screen detected — click Open on an unread chat to capture messages.");
+            _sessionService.Set(skipped);
+            return skipped;
+        }
+
         var spatialAlternate = WhatsAppOcrQualityHelper.CleanMessageText(incomingLine ?? string.Empty);
+        var fingerprint = screenOcr.IsSuccess
+            ? BuildQuickFingerprint(window, messages)
+            : await _fingerprintService.CaptureAsync(window, cancellationToken).ConfigureAwait(false);
         var chatName = ResolveChatName(chatId, window, screenOcr.RawOcrText, fingerprint);
         var trace = screenOcr.Trace;
         var threadMessages = parsedMessages
@@ -238,7 +271,10 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
 
         var result = await _sendService.SendWithTraceAsync(session, draft, cancellationToken).ConfigureAwait(false);
         if (result.Sent)
+        {
             _lastOutgoingReplyDisplayTime = DateTime.Now.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant();
+            ClearAnalyzeCaptureCache();
+        }
 
         return new WhatsAppPipelineSendResult
         {
@@ -349,70 +385,86 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
 
     private WindowInfo? ResolveWhatsAppWindow(string? chatId, long? preferredHandle = null)
     {
-        var main = FindByProcess();
         var snapshot = _discoveryEngine.CurrentSnapshot;
+
+        WindowInfo? ToWindowInfo(WindowInfo source, long resolvedHandle, string? titleOverride = null) =>
+            new()
+            {
+                Handle = resolvedHandle,
+                Title = titleOverride ?? source.Title,
+                ProcessName = source.ProcessName,
+                ProcessId = source.ProcessId,
+                IsActive = source.IsActive
+            };
+
+        if (preferredHandle is > 0)
+        {
+            var fromSnapshot = snapshot?.Windows.FirstOrDefault(w => w.Handle == preferredHandle.Value);
+            if (fromSnapshot is not null &&
+                WhatsAppWindowTitles.IsObservationTarget(fromSnapshot.ProcessName, fromSnapshot.Title))
+            {
+                return ToWindowInfo(
+                    fromSnapshot,
+                    WhatsAppCaptureHandleResolver.Resolve(preferredHandle.Value),
+                    fromSnapshot.Title);
+            }
+        }
 
         WindowInfo? titleMatch = null;
         if (snapshot is not null && !string.IsNullOrWhiteSpace(chatId) &&
             !chatId.Equals("WhatsApp_Default", StringComparison.OrdinalIgnoreCase))
         {
-            titleMatch = snapshot.Windows.FirstOrDefault(w =>
-                w.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
-                w.Title.Contains(chatId, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (preferredHandle is > 0)
-        {
-            var fromSnapshot = snapshot?.Windows.FirstOrDefault(w => w.Handle == preferredHandle.Value);
-            if (fromSnapshot is not null)
+            var match = snapshot.Windows
+                .Where(w => WhatsAppWindowTitles.IsObservationTarget(w.ProcessName, w.Title))
+                .FirstOrDefault(w => w.Title.Contains(chatId, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
             {
-                return new WindowInfo
-                {
-                    Handle = WhatsAppCaptureHandleResolver.Resolve(preferredHandle.Value),
-                    Title = string.IsNullOrWhiteSpace(fromSnapshot.Title) ? titleMatch?.Title ?? main?.Title ?? fromSnapshot.Title : fromSnapshot.Title,
-                    ProcessName = fromSnapshot.ProcessName,
-                    ProcessId = fromSnapshot.ProcessId,
-                    IsActive = fromSnapshot.IsActive
-                };
+                titleMatch = ToWindowInfo(match, WhatsAppCaptureHandleResolver.Resolve(match.Handle));
             }
         }
 
-        if (main is not null)
+        var bestObservation = snapshot?.Windows
+            .Where(w => WhatsAppWindowTitles.IsObservationTarget(w.ProcessName, w.Title))
+            .OrderByDescending(w => WhatsAppWindowTitles.ScoreObservationWindow(w.ProcessName, w.Title))
+            .ThenByDescending(w => w.IsActive)
+            .FirstOrDefault();
+
+        if (titleMatch is not null)
+            return titleMatch;
+
+        if (bestObservation is not null)
         {
-            return new WindowInfo
-            {
-                Handle = WhatsAppCaptureHandleResolver.Resolve(main.Handle),
-                Title = titleMatch?.Title ?? main.Title,
-                ProcessName = main.ProcessName,
-                ProcessId = main.ProcessId,
-                IsActive = titleMatch?.IsActive ?? main.IsActive
-            };
+            return ToWindowInfo(
+                bestObservation,
+                WhatsAppCaptureHandleResolver.Resolve(bestObservation.Handle));
         }
 
-        if (snapshot is null)
-            return null;
+        var main = FindByProcess();
+        if (main is not null)
+            return ToWindowInfo(main, WhatsAppCaptureHandleResolver.Resolve(main.Handle));
 
-        return snapshot.Windows.FirstOrDefault(w =>
-                   w.IsActive && w.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
-               ?? snapshot.Windows.FirstOrDefault(w =>
-                   w.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
-               ?? titleMatch;
+        return null;
     }
 
     private static WindowInfo? FindByProcess()
     {
-        var proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
-        if (proc is null)
-            return null;
-
-        return new WindowInfo
+        foreach (var name in WhatsAppProcessHelper.DesktopProcessNames)
         {
-            Handle = proc.MainWindowHandle.ToInt64(),
-            ProcessId = proc.Id,
-            Title = proc.MainWindowTitle,
-            ProcessName = "WhatsApp",
-            IsActive = true
-        };
+            var proc = Process.GetProcessesByName(name).FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
+            if (proc is null)
+                continue;
+
+            return new WindowInfo
+            {
+                Handle = proc.MainWindowHandle.ToInt64(),
+                ProcessId = proc.Id,
+                Title = proc.MainWindowTitle,
+                ProcessName = name,
+                IsActive = true
+            };
+        }
+
+        return null;
     }
 
     private static WhatsAppPipelineStepResult Fail(string message) =>
@@ -432,7 +484,7 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
 
             if (!string.IsNullOrWhiteSpace(chatId) &&
                 !string.IsNullOrWhiteSpace(_analyzeCaptureCacheChatId) &&
-                !chatId.Equals(_analyzeCaptureCacheChatId, StringComparison.OrdinalIgnoreCase))
+                !ChatIdsMatch(chatId, _analyzeCaptureCacheChatId))
             {
                 session = null!;
                 return false;
@@ -452,6 +504,59 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
             _analyzeCaptureCacheHandle = windowHandle;
             _analyzeCaptureCacheChatId = chatId;
         }
+    }
+
+    private void ClearAnalyzeCaptureCache()
+    {
+        lock (_analyzeCacheLock)
+        {
+            _analyzeCaptureCache = null;
+            _analyzeCaptureCacheHandle = 0;
+            _analyzeCaptureCacheChatId = null;
+            _analyzeCaptureCacheUtc = DateTime.MinValue;
+        }
+    }
+
+    private static bool ChatIdsMatch(string left, string right)
+    {
+        if (left.Equals(right, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var leftChat = CommunicationWindowParser.ExtractConversationTitle(left, "- WhatsApp");
+        var rightChat = CommunicationWindowParser.ExtractConversationTitle(right, "- WhatsApp");
+
+        if (!string.IsNullOrWhiteSpace(leftChat) &&
+            !string.IsNullOrWhiteSpace(rightChat) &&
+            leftChat.Equals(rightChat, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return left.Contains(right, StringComparison.OrdinalIgnoreCase) ||
+               right.Contains(left, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static WhatsAppConversationSession BuildNoChatOpenSession(
+        WindowInfo window,
+        long captureHandle,
+        string chatId,
+        string? reason = null)
+    {
+        var message = reason ??
+                      "No chat open — keep an unread chat list visible, then click Open on a chat before capturing.";
+        return new WhatsAppConversationSession
+        {
+            ChatId = chatId,
+            ChatName = chatId,
+            WindowHandle = captureHandle,
+            ProcessId = window.ProcessId,
+            WindowTitle = window.Title,
+            CaptureTimestampUtc = DateTime.UtcNow,
+            CaptureFailureReason = WhatsAppCaptureFailureReason.BlankCapture,
+            CaptureTraceText = message,
+            ProcessingSkipReason = message,
+            ComposeAreaStatus = "NoConversationOpen"
+        };
     }
 
     private static WhatsAppConversationSession CopySession(
@@ -493,5 +598,28 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
             Verified = false,
             FailureReason = reason,
             Status = message
+        };
+
+    private static bool IsWhatsAppAlreadyForeground(long captureHandle)
+    {
+        var boundsHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(captureHandle);
+        if (boundsHandle <= 0)
+            boundsHandle = captureHandle;
+
+        return WhatsAppForegroundHelper.IsCaptureForegroundReady(
+            boundsHandle,
+            NativeMethods.GetForegroundWindow());
+    }
+
+    private static ChatFingerprint BuildQuickFingerprint(WindowInfo window, IReadOnlyList<string> messages) =>
+        new()
+        {
+            ChatName = CommunicationWindowParser.ExtractConversationTitle(window.Title, "- WhatsApp"),
+            WindowTitle = window.Title,
+            LastMessage = messages.LastOrDefault() ?? string.Empty,
+            RecentMessages = messages.TakeLast(5).ToList(),
+            RecentSender = CommunicationWindowParser.ExtractConversationTitle(window.Title, "- WhatsApp"),
+            ActivityState = "OcrCapture",
+            CapturedAtUtc = DateTime.UtcNow
         };
 }

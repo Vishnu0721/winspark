@@ -114,6 +114,9 @@ public sealed class ConversationAnalysisService : IConversationAnalysisService
         return result;
     }
 
+    public ConversationAnalysisResult AnalyzeHeuristically(ConversationAnalysisInput input) =>
+        HeuristicAnalysis(input.Context, input.ActionItems);
+
     private static ConversationAnalysisResult HeuristicAnalysis(
         IntelligenceConversationContext context,
         IReadOnlyList<ExtractedConversationAction> actions)

@@ -2,6 +2,7 @@ using System.Windows.Automation;
 using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Models;
 using WinSpark.Domain.Models.Connectors;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.Infrastructure.Connectors.WhatsApp;
 
@@ -52,6 +53,9 @@ internal static class WhatsAppChatDetector
             return true;
 
         var chat = WhatsAppUiAutomation.ExtractConversationTitle(trimmed);
+        if (WhatsAppChatNameRules.IsSystemOrListViewTitle(chat))
+            return true;
+
         return chat.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase) ||
                chat.Equals("WhatsApp Desktop", StringComparison.OrdinalIgnoreCase);
     }

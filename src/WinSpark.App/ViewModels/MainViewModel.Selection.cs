@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinSpark.Domain.Enums;
+using WinSpark.Domain.Models;
 using WinSpark.Domain.Utilities;
 
 namespace WinSpark.App.ViewModels;
@@ -45,6 +46,21 @@ public partial class MainViewModel
 
     internal static bool IsWhatsAppObservationTarget(string? processName, string? windowTitle) =>
         WhatsAppWindowTitles.IsObservationTarget(processName, windowTitle);
+
+    internal bool IsWhatsAppApplicationGroup(ApplicationGroupViewModel? app = null)
+    {
+        app ??= SelectedApplication;
+        if (app is null)
+            return SelectedAppIsWhatsApp;
+
+        return SelectedAppIsWhatsApp ||
+               app.Windows.Any(w => IsWhatsAppObservationTarget(w.ProcessName, w.Title));
+    }
+
+    internal static string ResolveApplicationGroupKey(WindowInfo window) =>
+        WhatsAppWindowTitles.IsObservationTarget(window.ProcessName, window.Title)
+            ? "WhatsApp"
+            : window.ProcessName;
 
     [RelayCommand]
     private void SelectActiveWindow(WindowItemViewModel? window)
@@ -137,7 +153,7 @@ public partial class MainViewModel
 
         UpdateWhatsAppSelectionState(SelectedWindow.ProcessName, SelectedWindow.Title);
         _ = LoadProfileForSelectedAppAsync();
-        _ = RefreshApplicationIntelligenceDebouncedAsync(force: false);
+        _ = RefreshApplicationIntelligenceDebouncedAsync(force: SelectedAppIsWhatsApp);
         _ = AnalyzeSelectedWindowAsync();
 
         if (!SelectedAppIsWhatsApp)

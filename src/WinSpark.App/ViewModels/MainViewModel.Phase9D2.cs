@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using WinSpark.AI.Agents.Communication;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Models.AI;
 using WinSpark.Domain.Utilities;
@@ -56,48 +57,63 @@ public partial class MainViewModel
 
     private long? ResolveSelectedWhatsAppHandle()
     {
-        if (SelectedApplication?.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            var win = SelectedApplicationWindows
-                .Where(w => !WhatsAppWindowTitles.IsAuxiliary(w.Title))
-                .OrderByDescending(w => w.IsActive)
-                .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title))
-                .FirstOrDefault();
-
-            win ??= SelectedWindow is not null && !WhatsAppWindowTitles.IsAuxiliary(SelectedWindow.Title)
-                ? SelectedWindow
-                : null;
-
-            if (win is not null && win.Handle > 0)
-                return win.Handle;
-        }
-
-        return null;
+        var handle = ResolveWhatsAppHandleForOperations();
+        return handle > 0 ? handle : null;
     }
 
     private string GetCurrentWhatsAppChatId()
     {
-        if (SelectedApplication?.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) == true)
+        var handle = ResolveWhatsAppHandleForOperations();
+        if (handle > 0)
         {
-            var win = SelectedWindow
-                ?? SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
-                ?? SelectedApplicationWindows.FirstOrDefault();
-            if (win is not null && !string.IsNullOrWhiteSpace(win.Title))
+            var fromHandle = ResolveOpenChatName(handle);
+            if (!string.IsNullOrWhiteSpace(fromHandle))
+                return fromHandle;
+        }
+
+        if (SelectedWindow is not null &&
+            IsWhatsAppObservationTarget(SelectedWindow.ProcessName, SelectedWindow.Title))
+        {
+            var fromSelected = ParseChatNameFromWhatsAppTitle(SelectedWindow.Title);
+            if (!string.IsNullOrWhiteSpace(fromSelected))
+                return fromSelected;
+        }
+
+        foreach (var window in SelectedApplicationWindows
+                     .Where(w => IsWhatsAppObservationTarget(w.ProcessName, w.Title))
+                     .OrderByDescending(w => w.IsActive)
+                     .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title)))
+        {
+            var fromWindow = ParseChatNameFromWhatsAppTitle(window.Title);
+            if (!string.IsNullOrWhiteSpace(fromWindow))
+                return fromWindow;
+        }
+
+        var snapshot = _discoveryEngine.CurrentSnapshot;
+        if (snapshot is not null)
+        {
+            foreach (var window in snapshot.Windows
+                         .Where(w => IsWhatsAppObservationTarget(w.ProcessName, w.Title))
+                         .OrderByDescending(w => w.IsActive)
+                         .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title)))
             {
-                var title = win.Title.Replace("- WhatsApp", "", StringComparison.OrdinalIgnoreCase).Trim();
-                if (!string.IsNullOrWhiteSpace(title))
-                    return title;
+                var fromDiscovery = ParseChatNameFromWhatsAppTitle(window.Title);
+                if (!string.IsNullOrWhiteSpace(fromDiscovery))
+                    return fromDiscovery;
             }
         }
 
         try
         {
-            var proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault();
-            if (proc is not null && !string.IsNullOrWhiteSpace(proc.MainWindowTitle))
+            foreach (var name in WhatsAppProcessHelper.DesktopProcessNames)
             {
-                var title = proc.MainWindowTitle.Replace("- WhatsApp", "", StringComparison.OrdinalIgnoreCase).Trim();
-                if (!string.IsNullOrWhiteSpace(title))
-                    return title;
+                var proc = Process.GetProcessesByName(name).FirstOrDefault();
+                if (proc is null || string.IsNullOrWhiteSpace(proc.MainWindowTitle))
+                    continue;
+
+                var fromProcess = ParseChatNameFromWhatsAppTitle(proc.MainWindowTitle);
+                if (!string.IsNullOrWhiteSpace(fromProcess))
+                    return fromProcess;
             }
         }
         catch
@@ -106,6 +122,18 @@ public partial class MainViewModel
         }
 
         return string.IsNullOrWhiteSpace(WhatsAppChatName) ? "WhatsApp_Default" : WhatsAppChatName;
+    }
+
+    private static string? ParseChatNameFromWhatsAppTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            return null;
+
+        var chat = CommunicationWindowParser.ExtractConversationTitle(title, "- WhatsApp");
+        if (string.IsNullOrWhiteSpace(chat) || chat.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return chat;
     }
 
     private static string BuildThreadStateDisplay(ConversationThreadState state)

@@ -34,6 +34,12 @@ public sealed class WhatsAppSendService : IWhatsAppSendService
         CancellationToken cancellationToken = default) =>
         _pipeline.SendWithTraceAsync(session, text, cancellationToken);
 
+    public Task<WhatsAppSendPipelineResult> SendForFetchRelayAsync(
+        WhatsAppConversationSession session,
+        string text,
+        CancellationToken cancellationToken = default) =>
+        _pipeline.SendForFetchRelayAsync(session, text, cancellationToken);
+
     public async Task<WhatsAppPipelineSendResult> SendReplyAsync(
         WhatsAppConversationSession session,
         string text,

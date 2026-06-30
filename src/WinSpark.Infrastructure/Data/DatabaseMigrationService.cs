@@ -82,6 +82,12 @@ public sealed class DatabaseMigrationService
         if (current < 15)
             await ApplyMigration15Async(connection, cancellationToken).ConfigureAwait(false);
 
+        if (current < 16)
+            await ApplyMigration16Async(connection, cancellationToken).ConfigureAwait(false);
+
+        if (current < 17)
+            await ApplyMigration17Async(connection, cancellationToken).ConfigureAwait(false);
+
         _logger.LogInformation("Database schema at version {Version}", WinSparkConstants.SchemaVersion);
     }
 
@@ -703,6 +709,61 @@ public sealed class DatabaseMigrationService
             """, cancellationToken).ConfigureAwait(false);
 
         await _schemaVersion.SetVersionAsync(15, "Phase-9D.2A AI execution traces", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration16Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 16: WhatsApp Fetch-Webhook relay bindings");
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS WhatsAppFetchBindings (
+                BindingId TEXT PRIMARY KEY,
+                GroupName TEXT NOT NULL,
+                FetchUrl TEXT NOT NULL,
+                ApiKey TEXT NOT NULL DEFAULT '',
+                PollIntervalSeconds INTEGER NOT NULL DEFAULT 60,
+                IsEnabled INTEGER NOT NULL DEFAULT 1,
+                LastFetchUtc TEXT,
+                LastFetchState TEXT NOT NULL DEFAULT '',
+                LastSendUtc TEXT,
+                LastError TEXT NOT NULL DEFAULT '',
+                CreatedAtUtc TEXT NOT NULL,
+                UpdatedAtUtc TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_WhatsAppFetchBindings_Group ON WhatsAppFetchBindings(GroupName);
+
+            CREATE TABLE IF NOT EXISTS WhatsAppFetchRelayMessages (
+                MessageId TEXT PRIMARY KEY,
+                BindingId TEXT NOT NULL,
+                ExternalId TEXT,
+                MessageText TEXT NOT NULL,
+                ContentHash TEXT NOT NULL,
+                State INTEGER NOT NULL DEFAULT 0,
+                FetchUtc TEXT NOT NULL,
+                SentUtc TEXT,
+                LastError TEXT NOT NULL DEFAULT '',
+                AttemptCount INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (BindingId) REFERENCES WhatsAppFetchBindings(BindingId) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS IX_WhatsAppFetchRelayMessages_Binding ON WhatsAppFetchRelayMessages(BindingId);
+            CREATE INDEX IF NOT EXISTS IX_WhatsAppFetchRelayMessages_State ON WhatsAppFetchRelayMessages(State);
+            CREATE INDEX IF NOT EXISTS IX_WhatsAppFetchRelayMessages_Hash ON WhatsAppFetchRelayMessages(BindingId, ContentHash);
+            """, cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(16, "WhatsApp Fetch-Webhook relay bindings", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyMigration17Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Applying migration 17: Fetch-Webhook stats and retry columns");
+
+        await TryAddColumnAsync(connection, "WhatsAppFetchBindings", "LastMessageReceivedUtc", "TEXT", cancellationToken).ConfigureAwait(false);
+        await TryAddColumnAsync(connection, "WhatsAppFetchBindings", "TotalPolls", "INTEGER NOT NULL DEFAULT 0", cancellationToken).ConfigureAwait(false);
+        await TryAddColumnAsync(connection, "WhatsAppFetchBindings", "TotalSent", "INTEGER NOT NULL DEFAULT 0", cancellationToken).ConfigureAwait(false);
+        await TryAddColumnAsync(connection, "WhatsAppFetchRelayMessages", "NextRetryUtc", "TEXT", cancellationToken).ConfigureAwait(false);
+        await TryAddColumnAsync(connection, "WhatsAppFetchRelayMessages", "ParseStrategy", "TEXT NOT NULL DEFAULT ''", cancellationToken).ConfigureAwait(false);
+
+        await _schemaVersion.SetVersionAsync(17, "Fetch-Webhook stats, retry scheduling", cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task TryAddColumnAsync(SqliteConnection connection, string table, string column, string definition, CancellationToken cancellationToken)

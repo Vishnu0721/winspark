@@ -1,0 +1,34 @@
+{
+  "ranAtUtc": "2026-06-22T08:58:43.8500850Z",
+  "whatsAppRunning": true,
+  "mainWindowTitle": "WhatsApp",
+  "agentContext": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
+  "conversationTitle": "WhatsApp",
+  "unreadCount": 0,
+  "resolvedHandle": 853246,
+  "boundProcessName": "WhatsApp.Root",
+  "observationWindows": [
+    {
+      "Handle": 853246,
+      "Title": "WhatsApp",
+      "ProcessName": "WhatsApp.Root.exe",
+      "IsActive": false
+    }
+  ],
+  "sidebar": {
+    "Success": false,
+    "UnreadChatCount": 0,
+    "Source": "TieredScan\u002BChatListFallback",
+    "FailureReason": "No verified unread chats \u2014 keep WhatsApp chat list visible and Refresh.",
+    "chatNames": []
+  },
+  "capture": {
+    "ChatName": "WhatsApp",
+    "LatestMessage": "",
+    "MessageCount": 0,
+    "CaptureSource": "",
+    "CaptureFailureReason": 2,
+    "ProcessingSkipReason": "No chat open \u2014 keep an unread chat list visible, then click Open on a chat before capturing.",
+    "preview": ""
+  }
+}

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using WinSpark.AI.Agents.Communication;
 using WinSpark.Domain.Constants;
 using WinSpark.Domain.Interfaces.Agents;
 using WinSpark.Domain.Interfaces.AI;
@@ -171,6 +172,18 @@ public partial class MainViewModel
 
     private async Task<(ConversationContext? Context, string? SelectionNote)> ResolveCommunicationContextAsync()
     {
+        if (SelectedAppIsWhatsApp)
+        {
+            var whatsAppAgent = _communicationManager.GetAgents()
+                .FirstOrDefault(a => a.AgentId == WhatsAppAgent.Id && a.IsEnabled);
+            if (whatsAppAgent is not null)
+            {
+                var whatsAppContext = await whatsAppAgent.ExtractConversationContextAsync().ConfigureAwait(false);
+                if (whatsAppContext is not null)
+                    return (whatsAppContext, null);
+            }
+        }
+
         if (SelectedApplication is not null && !IsWinSparkProcess(SelectedApplication.ProcessName))
         {
             var selectedAgent = _communicationManager.GetAgentForProcess(SelectedApplication.ProcessName);
@@ -194,6 +207,13 @@ public partial class MainViewModel
             var activeContext = await _communicationManager.ExtractContextForProcessAsync(active.ProcessName).ConfigureAwait(false);
             if (activeContext is not null)
                 return (activeContext, null);
+
+            if (_communicationManager.GetAgentForProcess(active.ProcessName) is null)
+            {
+                return (null,
+                    $"Active window ({active.Title}) is not a supported communication app. " +
+                    "Select WhatsApp, Outlook, Teams, or Slack in the sidebar.");
+            }
         }
 
         var commProcesses = new[] { "WhatsApp", "OUTLOOK", "Teams", "Slack" };
@@ -203,7 +223,12 @@ public partial class MainViewModel
             foreach (var process in commProcesses)
             {
                 var window = snapshot.Windows.FirstOrDefault(w =>
-                    w.ProcessName.Contains(process, StringComparison.OrdinalIgnoreCase));
+                {
+                    if (process.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase))
+                        return IsWhatsAppObservationTarget(w.ProcessName, w.Title);
+
+                    return w.ProcessName.Contains(process, StringComparison.OrdinalIgnoreCase);
+                });
                 if (window is null)
                     continue;
 

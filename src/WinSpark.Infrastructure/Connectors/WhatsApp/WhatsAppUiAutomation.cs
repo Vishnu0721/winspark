@@ -346,7 +346,7 @@ internal static class WhatsAppUiAutomation
             type == ControlType.Group || type == ControlType.Custom)
         {
             var text = TryGetValue(element) ?? SafeGet(() => element.Current.Name);
-            if (IsMeaningfulMessageContent(text))
+            if (!string.IsNullOrWhiteSpace(text) && IsMeaningfulMessageContent(text))
                 messages.Add(text.Trim());
         }
 

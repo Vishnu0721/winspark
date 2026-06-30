@@ -8,6 +8,7 @@ using WinSpark.Domain.Models.Vision;
 using WinSpark.Domain.Utilities;
 using WinSpark.Infrastructure.Connectors.WhatsApp;
 using WinSpark.Infrastructure.Native;
+using WinSpark.Infrastructure.Services.WhatsApp;
 
 namespace WinSpark.Infrastructure.Services.WhatsApp;
 
@@ -29,8 +30,12 @@ public sealed class WhatsAppComposeProbe
 
     public async Task<ComposeProbeSnapshot> ProbeAsync(long windowHandle, string label, CancellationToken cancellationToken)
     {
-        var uiaText = TryReadComposeViaUia(windowHandle);
-        var screen = await CaptureComposeScreenAsync(windowHandle, cancellationToken).ConfigureAwait(false);
+        var boundsHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (boundsHandle <= 0)
+            boundsHandle = windowHandle;
+
+        var uiaText = TryReadComposeViaUia(windowHandle) ?? TryReadComposeViaUia(boundsHandle);
+        var screen = await CaptureComposeScreenAsync(boundsHandle, cancellationToken).ConfigureAwait(false);
         var ocrText = string.Empty;
         var imagePath = string.Empty;
 
@@ -38,8 +43,20 @@ public sealed class WhatsAppComposeProbe
         {
             var ocr = await _ocr.ExtractTextAsync(screen.ImageBytes, cancellationToken).ConfigureAwait(false);
             ocrText = ocr.Success ? ocr.Text.Trim() : string.Empty;
-            imagePath = SaveComposeImage(screen.ImageBytes, windowHandle, label);
+            imagePath = SaveComposeImage(screen.ImageBytes, boundsHandle, label);
         }
+
+        if (WhatsAppOcrQualityHelper.IsWinSparkUiNoise(ocrText))
+            ocrText = string.Empty;
+
+        if (WhatsAppOcrQualityHelper.LooksLikeChatListClipboard(ocrText))
+            ocrText = string.Empty;
+
+        if (WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(ocrText))
+            ocrText = string.Empty;
+
+        if (WhatsAppOcrQualityHelper.LooksLikeMessageSelectionBar(ocrText))
+            ocrText = string.Empty;
 
         var detected = !string.IsNullOrWhiteSpace(uiaText)
             ? uiaText.Trim()
@@ -48,16 +65,34 @@ public sealed class WhatsAppComposeProbe
         if (string.IsNullOrWhiteSpace(detected) && !string.IsNullOrWhiteSpace(ocrText))
             detected = ocrText.Length <= 120 ? ocrText.Trim() : string.Empty;
 
-        var method = !string.IsNullOrWhiteSpace(uiaText) ? "UIA-ValuePattern" :
+        if (WhatsAppOcrQualityHelper.IsWinSparkUiNoise(detected))
+            detected = string.Empty;
+
+        var cleanUiaText = WhatsAppOcrQualityHelper.IsWinSparkUiNoise(uiaText) ? string.Empty : (uiaText ?? string.Empty);
+        var conversationOpen = WhatsAppConversationStateHelper.IsConversationOpen(windowHandle);
+
+        var method = !string.IsNullOrWhiteSpace(cleanUiaText) ? "UIA-ValuePattern" :
             !string.IsNullOrWhiteSpace(detected) ? "ScreenOCR-ComposeTight" : "None";
+
+        var hasComposeSignal = !string.IsNullOrWhiteSpace(cleanUiaText) ||
+                               !string.IsNullOrWhiteSpace(detected) ||
+                               WhatsAppOcrQualityHelper.HasComposePlaceholder(ocrText);
+        var selectionBar = WhatsAppOcrQualityHelper.LooksLikeMessageSelectionBar(ocrText) ||
+                           WhatsAppOcrQualityHelper.LooksLikeMessageSelectionBar(detected);
+        var emptyPanel = WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(ocrText);
+        var composeReady = conversationOpen &&
+                           !emptyPanel &&
+                           !selectionBar &&
+                           (hasComposeSignal || string.IsNullOrWhiteSpace(ocrText));
 
         return new ComposeProbeSnapshot
         {
             DetectedText = detected,
             OcrText = ocrText,
-            UiaText = uiaText ?? string.Empty,
+            UiaText = cleanUiaText,
             DetectionMethod = method,
-            ComposeFound = !string.IsNullOrWhiteSpace(detected) || screen.ImageBytes.Length > 0,
+            ComposeFound = composeReady,
+            HasReadableComposeTarget = composeReady,
             ImagePath = string.IsNullOrWhiteSpace(imagePath) ? null : imagePath
         };
     }
@@ -66,22 +101,19 @@ public sealed class WhatsAppComposeProbe
         long windowHandle,
         CancellationToken cancellationToken)
     {
-        if (!NativeMethods.GetWindowRect(new IntPtr(windowHandle), out var rect))
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(windowHandle, out var screenRect, out var w, out var h))
             return ([], new CaptureRegion());
 
-        var w = rect.Right - rect.Left;
-        var h = rect.Bottom - rect.Top;
         if (w < 100 || h < 100)
             return ([], new CaptureRegion());
 
-        // Tight bottom strip of chat panel only — avoids reading message history above input.
-        var rel = CaptureRegion.FromRelative(w, h, 0.30, 0.91, 0.68, 0.08);
+        var compose = _layout.GetRegion(w, h, "ComposeArea");
         var region = new CaptureRegion
         {
-            X = rect.Left + rel.X,
-            Y = rect.Top + rel.Y,
-            Width = rel.Width,
-            Height = rel.Height
+            X = screenRect.Left + compose.X,
+            Y = screenRect.Top + compose.Y,
+            Width = compose.Width,
+            Height = compose.Height
         };
 
         var capture = await _capture.CaptureScreenRegionAsync(region, cancellationToken).ConfigureAwait(false);
@@ -134,6 +166,7 @@ public sealed class WhatsAppComposeProbe
         public string UiaText { get; init; } = string.Empty;
         public string DetectionMethod { get; init; } = string.Empty;
         public bool ComposeFound { get; init; }
+        public bool HasReadableComposeTarget { get; init; }
         public string? ImagePath { get; init; }
     }
 }
@@ -143,12 +176,65 @@ internal static class WhatsAppSendTextMatcher
     public static bool DraftMatches(string expected, string detected) =>
         WhatsAppOcrQualityHelper.DraftTextPresent(detected, expected);
 
+    public static bool DraftMatchesRelaxed(string expected, WhatsAppComposeProbe.ComposeProbeSnapshot snap)
+    {
+        if (WhatsAppOcrQualityHelper.DraftTextPresent(snap.UiaText, expected))
+            return true;
+
+        if (WhatsAppOcrQualityHelper.DraftOverlapMatches(expected, snap.DetectedText, 0.55))
+            return true;
+
+        return WhatsAppOcrQualityHelper.DraftOverlapMatches(expected, snap.OcrText, 0.55);
+    }
+
     public static bool IsComposeEmpty(string detected, string sentDraft) =>
         WhatsAppOcrQualityHelper.IsComposeCleared(detected, sentDraft);
+
+    public static bool IsComposeProbeUnreadable(WhatsAppComposeProbe.ComposeProbeSnapshot snap) =>
+        string.IsNullOrWhiteSpace(snap.DetectedText) &&
+        string.IsNullOrWhiteSpace(snap.OcrText) &&
+        string.IsNullOrWhiteSpace(snap.UiaText) &&
+        !WhatsAppOcrQualityHelper.IsWinSparkUiNoise(snap.DetectedText) &&
+        !WhatsAppOcrQualityHelper.IsWinSparkUiNoise(snap.OcrText);
+
+    public static bool DraftVerified(string expected, WhatsAppComposeProbe.ComposeProbeSnapshot snap, string? clipboardReadBack)
+    {
+        if (!string.IsNullOrWhiteSpace(clipboardReadBack) && DraftMatches(expected, clipboardReadBack))
+            return true;
+
+        if (DraftMatches(expected, snap.DetectedText) ||
+            DraftMatches(expected, snap.OcrText) ||
+            DraftMatches(expected, snap.UiaText) ||
+            DraftMatchesRelaxed(expected, snap))
+        {
+            return true;
+        }
+
+        return false;
+    }
 }
 
 internal static class WhatsAppSendFocusHelper
 {
+    public static async Task<(bool Success, bool SetForegroundResult, long ForegroundHandle)> EnsureForegroundAsync(
+        long windowHandle,
+        CancellationToken cancellationToken,
+        bool fast = false)
+    {
+        var captureHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (captureHandle <= 0)
+            captureHandle = windowHandle;
+
+        var focused = fast
+            ? await WhatsAppForegroundHelper.EnsureWhatsAppForegroundAsync(captureHandle, cancellationToken, maxAttempts: 1, settleDelayMs: 80)
+                .ConfigureAwait(false)
+            : await WhatsAppForegroundHelper.EnsureWhatsAppForegroundAsync(captureHandle, cancellationToken)
+                .ConfigureAwait(false);
+        var fg = NativeMethods.GetForegroundWindow();
+        var ready = focused && WhatsAppForegroundHelper.IsCaptureForegroundReady(captureHandle, fg);
+        return (ready, focused, fg.ToInt64());
+    }
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetFocus();
 
@@ -157,7 +243,11 @@ internal static class WhatsAppSendFocusHelper
 
     public static (bool Success, bool SetForegroundResult, long ForegroundHandle) EnsureForeground(long windowHandle, int maxAttempts = 3)
     {
-        var handle = new IntPtr(windowHandle);
+        var captureHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (captureHandle <= 0)
+            captureHandle = windowHandle;
+
+        var handle = new IntPtr(captureHandle);
         var lastSetFg = false;
 
         for (var i = 0; i < maxAttempts; i++)
@@ -170,11 +260,15 @@ internal static class WhatsAppSendFocusHelper
             Thread.Sleep(400);
 
             var fg = NativeMethods.GetForegroundWindow();
-            if (fg == handle)
+            if (WhatsAppForegroundHelper.IsCaptureForegroundReady(captureHandle, fg))
                 return (true, lastSetFg, fg.ToInt64());
         }
 
-        return (false, lastSetFg, NativeMethods.GetForegroundWindow().ToInt64());
+        var foreground = NativeMethods.GetForegroundWindow();
+        return (
+            WhatsAppForegroundHelper.IsCaptureForegroundReady(captureHandle, foreground),
+            lastSetFg,
+            foreground.ToInt64());
     }
 
     public static (long Handle, string ClassName) GetFocusedControlInfo()

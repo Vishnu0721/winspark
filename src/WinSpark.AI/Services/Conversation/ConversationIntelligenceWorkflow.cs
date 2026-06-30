@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using WinSpark.Domain.Entities;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Services;
@@ -52,6 +53,9 @@ public sealed class ConversationIntelligenceWorkflow : IConversationIntelligence
 
     public async Task<ConversationIntelligenceBundle> AnalyzeWhatsAppConversationAsync(string? chatId = null, CancellationToken cancellationToken = default)
     {
+        var total = Stopwatch.StartNew();
+        var stage = Stopwatch.StartNew();
+
         WhatsAppMonitorResult? monitorResult = null;
         try
         {
@@ -62,9 +66,15 @@ public sealed class ConversationIntelligenceWorkflow : IConversationIntelligence
             // Monitor failure must not block analysis.
         }
 
+        var monitorMs = stage.ElapsedMilliseconds;
+        stage.Restart();
+
         var context = await _contextService.ExtractWhatsAppContextAsync(cancellationToken).ConfigureAwait(false);
         context = MergeMonitorContext(context, monitorResult);
         _memory.RecordMessages(context);
+
+        var contextMs = stage.ElapsedMilliseconds;
+        stage.Restart();
 
         if (string.IsNullOrWhiteSpace(context.LatestMessage))
         {
@@ -76,14 +86,16 @@ public sealed class ConversationIntelligenceWorkflow : IConversationIntelligence
         var preliminaryActions = _actionExtraction.ExtractHeuristicActions(context);
         var analysisInput = new ConversationAnalysisInput { Context = context, ActionItems = preliminaryActions };
 
-        var analysis = await _analysisService.AnalyzeAsync(analysisInput, cancellationToken).ConfigureAwait(false);
-        var actions = await _actionExtraction.ExtractActionsAsync(context, analysis, cancellationToken).ConfigureAwait(false);
-        if (actions.Count == 0)
-            actions = preliminaryActions;
+        // Fast WhatsApp path: one GPT call for the reply only. Heuristics cover analysis/actions/automations.
+        var analysis = _analysisService.AnalyzeHeuristically(analysisInput);
+        var actions = preliminaryActions;
+
+        var analysisMs = stage.ElapsedMilliseconds;
+        stage.Restart();
 
         var stateUpdate = _stateService.UpdateState(context, analysis, actions, _memory);
         foreach (var evt in stateUpdate.TimelineEvents)
-            await _timeline.RecordAsync(evt.Stage, evt.Summary, cancellationToken: cancellationToken).ConfigureAwait(false);
+            _ = _timeline.RecordAsync(evt.Stage, evt.Summary, cancellationToken: CancellationToken.None);
 
         var replyInput = new ConversationReplyInput
         {
@@ -93,7 +105,10 @@ public sealed class ConversationIntelligenceWorkflow : IConversationIntelligence
             State = stateUpdate.State
         };
 
-        var reply = await _replyService.GenerateReplyAsync(replyInput, cancellationToken).ConfigureAwait(false);
+        var reply = await _replyService.GenerateReplyAsync(replyInput, cancellationToken, maxAttempts: 1).ConfigureAwait(false);
+        var replyMs = stage.ElapsedMilliseconds;
+        stage.Restart();
+
         if (string.IsNullOrWhiteSpace(reply.Body))
         {
             var emergencyIntent = ConversationIntentHelper.ClassifyIntent(context.LatestMessage, actions);
@@ -119,40 +134,44 @@ public sealed class ConversationIntelligenceWorkflow : IConversationIntelligence
         _memory.RecordSuggestion(context.ChatName, reply.Body);
         _memory.RecordAiReply(context.ChatName, reply.Body);
 
-        try
+        _ = Task.Run(async () =>
         {
-            await _analytics.RecordGeneratedAsync(
-                context.ChatName, reply.Body, context.LatestMessage, intent, isDuplicate, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _analytics.RecordGeneratedAsync(
+                    context.ChatName, reply.Body, context.LatestMessage, intent, isDuplicate, CancellationToken.None).ConfigureAwait(false);
 
-            if (isDuplicate)
-                await _analytics.RecordDuplicateAsync(context.ChatName, reply.Body, "Matched recent AI reply", cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Analytics must not block reply delivery to UI.
-        }
+                if (isDuplicate)
+                    await _analytics.RecordDuplicateAsync(context.ChatName, reply.Body, "Matched recent AI reply", CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Analytics must not block reply delivery to UI.
+            }
+        }, CancellationToken.None);
 
         _lastDebug = BuildDebugSnapshot(analysisInput, replyInput, actions, stateUpdate.State);
 
-        var analytics = await _traceService.GetAnalyticsAsync(cancellationToken).ConfigureAwait(false);
         var diagnostics = _traceService.BuildSessionDiagnostics();
         diagnostics = new ConversationAiDiagnostics
         {
             AnalysisDecision = diagnostics.AnalysisDecision,
             ReplyDecision = diagnostics.ReplyDecision,
             ContextValidation = _traceService.ValidateContext(context, stateUpdate.State, actions, _memory.BuildHistoryPrompt(context.ChatName)),
-            Analytics = analytics,
+            Analytics = diagnostics.Analytics,
             LastHealthCheck = diagnostics.LastHealthCheck
         };
 
         var pipelineTrace = BuildPipelineTrace(context, reply, diagnostics, _lastDebug);
+        var automationSuggestions = BuildHeuristicAutomationSuggestions(context, analysis, actions);
+
         var bundle = new ConversationIntelligenceBundle
         {
             Context = context,
             Analysis = analysis,
             Reply = reply,
             Actions = actions,
-            AutomationSuggestions = await _actionExtraction.SuggestAutomationsAsync(context, analysis, actions, cancellationToken).ConfigureAwait(false),
+            AutomationSuggestions = automationSuggestions,
             PromptDebug = _lastDebug,
             State = stateUpdate.State,
             FollowUpSuggestions = stateUpdate.State.FollowUpSuggestions,
@@ -169,7 +188,43 @@ public sealed class ConversationIntelligenceWorkflow : IConversationIntelligence
             // Certification recording must not block analysis.
         }
 
+        total.Stop();
+        Debug.WriteLine(
+            $"[WhatsAppAnalyze] total={total.ElapsedMilliseconds}ms monitor={monitorMs}ms context={contextMs}ms analysis={analysisMs}ms reply={replyMs}ms");
+
         return bundle;
+    }
+
+    private static IReadOnlyList<ConversationAutomationSuggestion> BuildHeuristicAutomationSuggestions(
+        IntelligenceConversationContext context,
+        ConversationAnalysisResult analysis,
+        IReadOnlyList<ExtractedConversationAction> actions)
+    {
+        var suggestions = new List<ConversationAutomationSuggestion>();
+        if (actions.Any(a => a.ActionType == "Invoice"))
+        {
+            suggestions.Add(new ConversationAutomationSuggestion
+            {
+                Title = "Invoice request draft",
+                Description = "When invoice requests appear → create invoice response draft",
+                TriggerHint = "message contains 'invoice'",
+                Confidence = 0.65
+            });
+        }
+
+        if (actions.Any(a => a.ActionType == "Meeting") ||
+            context.LatestMessage.Contains("tomorrow", StringComparison.OrdinalIgnoreCase))
+        {
+            suggestions.Add(new ConversationAutomationSuggestion
+            {
+                Title = "Meeting reminder",
+                Description = "When meeting messages appear → suggest calendar reminder draft",
+                TriggerHint = "message contains 'meeting' or 'tomorrow'",
+                Confidence = 0.6
+            });
+        }
+
+        return suggestions;
     }
 
     private ConversationPromptDebugSnapshot BuildDebugSnapshot(

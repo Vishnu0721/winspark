@@ -86,8 +86,160 @@ public static class WhatsAppOcrQualityHelper
         "type a message",
         "search or start",
         "chrome legacy",
-        "webview"
+        "webview",
+        "latest message",
+        "suggested reply",
+        "auto queue",
+        "capture & draft",
+        "capture and draft",
+        "send reply",
+        "edit reply",
+        "send document",
+        "add contact",
+        "ask meta ai",
+        "download whatsapp",
+        "ocr-screenchat",
+        "captured ",
+        " messages via "
     ];
+
+    public static bool LooksLikeWinSparkPanelOcr(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var lower = text.ToLowerInvariant();
+        var hits = 0;
+        if (lower.Contains("latest message", StringComparison.Ordinal))
+            hits++;
+        if (lower.Contains("suggested reply", StringComparison.Ordinal))
+            hits++;
+        if (lower.Contains("auto queue", StringComparison.Ordinal))
+            hits++;
+        if (lower.Contains("capture & draft", StringComparison.Ordinal) ||
+            lower.Contains("capture and draft", StringComparison.Ordinal))
+            hits++;
+        if (lower.Contains("ocr-screenchat", StringComparison.Ordinal))
+            hits++;
+
+        return hits >= 2;
+    }
+
+    /// <summary>Clipboard/OCR text scraped from the WhatsApp chat list (timestamps, day names).</summary>
+    public static bool LooksLikeChatListClipboard(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lines.Length < 4)
+            return false;
+
+        var dayNames = 0;
+        var timeLines = 0;
+        var dateLines = 0;
+        var singleDigits = 0;
+
+        foreach (var line in lines)
+        {
+            if (line.Equals("Chats", StringComparison.OrdinalIgnoreCase) ||
+                line.Equals("All", StringComparison.OrdinalIgnoreCase) ||
+                line.Equals("Favourites", StringComparison.OrdinalIgnoreCase) ||
+                line.Equals("Groups", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (line is "Friday" or "Saturday" or "Sunday" or "Monday" or "Tuesday" or "Wednesday" or "Thursday" or "Yesterday")
+                dayNames++;
+
+            if (StandaloneTimeRegex.IsMatch(line) || TimestampRegex.IsMatch(line))
+                timeLines++;
+
+            if (Regex.IsMatch(line, @"^\d{1,2}/\d{1,2}/\d{4}$"))
+                dateLines++;
+
+            if (line.Length == 1 && char.IsDigit(line[0]))
+                singleDigits++;
+        }
+
+        return timeLines >= 3 ||
+               dayNames >= 2 ||
+               dateLines >= 2 ||
+               (timeLines >= 1 && dayNames >= 1) ||
+               (timeLines >= 2 && singleDigits >= 2);
+    }
+
+    public static bool LooksLikeEmptyConversationPanel(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        if (LooksLikeWhatsAppWelcomeButton(text))
+            return true;
+
+        var lower = text.ToLowerInvariant();
+        return lower.Contains("send document", StringComparison.Ordinal) ||
+               lower.Contains("add contact", StringComparison.Ordinal) ||
+               lower.Contains("ask meta ai", StringComparison.Ordinal) ||
+               lower.Contains("download whatsapp", StringComparison.Ordinal);
+    }
+
+    /// <summary>OCR often splits welcome buttons, e.g. "Send docume nt".</summary>
+    public static bool LooksLikeWhatsAppWelcomeButton(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var collapsed = Regex.Replace(text.ToLowerInvariant(), @"\s+", string.Empty);
+        return collapsed.Contains("senddocument", StringComparison.Ordinal) ||
+               collapsed.Contains("addcontact", StringComparison.Ordinal) ||
+               collapsed.Contains("askmetaai", StringComparison.Ordinal) ||
+               collapsed.Contains("downloadwhatsapp", StringComparison.Ordinal);
+    }
+
+    public static bool HasComposePlaceholder(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var lower = text.ToLowerInvariant();
+        return lower.Contains("type a message", StringComparison.Ordinal) ||
+               lower.Contains("type your message", StringComparison.Ordinal);
+    }
+
+    /// <summary>WhatsApp multi-select toolbar ("0 selected", "2 selected") blocking the compose box.</summary>
+    public static bool LooksLikeMessageSelectionBar(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        return Regex.IsMatch(text.Trim(), @"\b\d+\s+selected\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    public static bool IsWinSparkUiNoise(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        if (LooksLikeWinSparkPanelOcr(text))
+            return true;
+
+        if (LooksLikeChatListClipboard(text))
+            return true;
+
+        var lower = text.ToLowerInvariant();
+        return lower.Contains("auto queue", StringComparison.Ordinal) ||
+               lower.Contains("enable auto queue", StringComparison.Ordinal) ||
+               lower.Contains("suggested reply", StringComparison.Ordinal) ||
+               lower.Contains("capture & draft", StringComparison.Ordinal) ||
+               lower.Contains("capture and draft", StringComparison.Ordinal) ||
+               lower.Contains("send reply", StringComparison.Ordinal) ||
+               lower.Contains("edit reply", StringComparison.Ordinal) ||
+               lower.Contains("latest message", StringComparison.Ordinal) ||
+               lower.Contains("unread chats", StringComparison.Ordinal) ||
+               lower.Contains("refresh now", StringComparison.Ordinal);
+    }
 
     /// <summary>OCR mis-read of WhatsApp timestamps (e.g. "11:32 am" → "7 1:2g").</summary>
     public static bool IsCorruptedOcrTimestamp(string? text)
@@ -291,6 +443,12 @@ public static class WhatsAppOcrQualityHelper
             if (lower.Contains(marker, StringComparison.Ordinal))
                 return true;
         }
+
+        if (LooksLikeWinSparkPanelOcr(text))
+            return true;
+
+        if (LooksLikeEmptyConversationPanel(text) || LooksLikeWhatsAppWelcomeButton(text))
+            return true;
 
         if (text.Contains('\n') && CountTimestamps(text) >= 4)
             return true;
@@ -560,6 +718,9 @@ public static class WhatsAppOcrQualityHelper
         if (string.IsNullOrWhiteSpace(expectedDraft))
             return false;
 
+        if (IsWinSparkUiNoise(detectedBlob))
+            return false;
+
         var expected = expectedDraft.Trim();
         if (string.IsNullOrWhiteSpace(detectedBlob))
             return false;
@@ -573,18 +734,18 @@ public static class WhatsAppOcrQualityHelper
             extracted.Contains(expected, StringComparison.OrdinalIgnoreCase))
             return true;
 
-        var expectedWords = expected
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(w => w.Length > 2)
-            .ToList();
+        if (DraftOverlapMatches(expected, haystack) ||
+            (!string.IsNullOrWhiteSpace(extracted) && DraftOverlapMatches(expected, extracted)))
+            return true;
 
+        var expectedWords = TokenizeDraftWords(expected);
         if (expectedWords.Count == 0)
             return false;
 
-        var matchCount = expectedWords.Count(w =>
-            haystack.Contains(w, StringComparison.OrdinalIgnoreCase));
-
-        return matchCount >= Math.Max(2, (int)Math.Ceiling(expectedWords.Count * 0.6));
+        var normalizedHaystack = NormalizeDraftText(haystack);
+        var matchCount = expectedWords.Count(w => normalizedHaystack.Contains(w, StringComparison.Ordinal));
+        var required = Math.Max(2, (int)Math.Ceiling(expectedWords.Count * 0.55));
+        return matchCount >= required;
     }
 
     public static bool IsComposeCleared(string? detectedBlob, string sentDraft)
@@ -595,8 +756,80 @@ public static class WhatsAppOcrQualityHelper
         return !DraftTextPresent(detectedBlob, sentDraft);
     }
 
+    public static bool DraftOverlapMatches(string expected, string detected, double minOverlapRatio = 0.62)
+    {
+        var left = NormalizeDraftText(expected);
+        var right = NormalizeDraftText(detected);
+        if (left.Length == 0 || right.Length == 0)
+            return false;
+
+        if (left.Contains(right, StringComparison.Ordinal) ||
+            right.Contains(left, StringComparison.Ordinal))
+        {
+            var shorter = Math.Min(left.Length, right.Length);
+            var longer = Math.Max(left.Length, right.Length);
+            return longer == 0 || (double)shorter / longer >= minOverlapRatio;
+        }
+
+        var overlap = LongestCommonSubstringLength(left, right);
+        var threshold = (int)Math.Ceiling(Math.Min(left.Length, right.Length) * minOverlapRatio);
+        return overlap >= threshold;
+    }
+
+    internal static string NormalizeDraftText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        var sb = new System.Text.StringBuilder(text.Length);
+        foreach (var ch in text.ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(ch) || ch is ' ' or '\'')
+                sb.Append(ch);
+        }
+
+        return string.Join(' ',
+            sb.ToString()
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    }
+
+    private static List<string> TokenizeDraftWords(string text) =>
+        NormalizeDraftText(text)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(w => w.Length > 2)
+            .ToList();
+
+    private static int LongestCommonSubstringLength(string left, string right)
+    {
+        if (left.Length == 0 || right.Length == 0)
+            return 0;
+
+        var best = 0;
+        var rows = left.Length + 1;
+        var cols = right.Length + 1;
+        var dp = new int[rows, cols];
+
+        for (var i = 1; i < rows; i++)
+        {
+            for (var j = 1; j < cols; j++)
+            {
+                if (left[i - 1] != right[j - 1])
+                    continue;
+
+                dp[i, j] = dp[i - 1, j - 1] + 1;
+                if (dp[i, j] > best)
+                    best = dp[i, j];
+            }
+        }
+
+        return best;
+    }
+
     private static bool IsComposeChromeLine(string line)
     {
+        if (IsWinSparkUiNoise(line))
+            return true;
+
         var lower = line.ToLowerInvariant();
         return lower.Contains("type a message", StringComparison.Ordinal) ||
                lower.Contains("type your message", StringComparison.Ordinal) ||

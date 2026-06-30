@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using Serilog;
 using WinSpark.Domain.Models.Vision;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.Infrastructure.Connectors.WhatsApp;
 
@@ -8,11 +10,26 @@ namespace WinSpark.Infrastructure.Connectors.WhatsApp;
 /// </summary>
 internal static class WhatsAppUnreadChatListParser
 {
+    private const int ChatRowHeightPx = 72;
     private const double NavSplitRatio = 0.18;
 
     private static readonly Regex BadgeRegex = new(@"^\d{1,3}$", RegexOptions.CultureInvariant);
     private static readonly Regex InlineBadgeRegex = new(@"^(?<name>.+?)\s*(?:\(|\[)?(?<count>\d{1,3})(?:\)|\])?\s*$", RegexOptions.CultureInvariant);
     private static readonly Regex TrailingBadgeRegex = new(@"^(?<name>.+?)\s+(?<count>\d{1,2})$", RegexOptions.CultureInvariant);
+    private static readonly HashSet<string> TimestampWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Yesterday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+        "Today", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"
+    };
+
+    private static readonly Regex TimeOfDayRegex = new(
+        @"^\d{1,2}:\d{2}\s*(am|pm)?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex DateRegex = new(
+        @"^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$",
+        RegexOptions.CultureInvariant);
+
     private static readonly Regex TimeRegex = new(
         @"^(\d{1,2}:\d{2}(\s?[AP]M)?|Yesterday|Today|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|\d{1,2}/\d{1,2}/\d{2,4})$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -56,36 +73,36 @@ internal static class WhatsAppUnreadChatListParser
         var navBadge = ResolveNavBadgeCount(ocr.Lines, windowWidth, windowHeight, navBadgeHint);
         navBadge = Math.Max(navBadge, navBadgeHint);
 
-        // Unread chat names must come from confirmed green sidebar badges — OCR-only rows
-        // pick up recent chats, message previews ("… 01"), and the open conversation.
-        List<WhatsAppParsedChatRow> chats;
+        var chatListLines = FilterChatListLines(ocr.Lines, windowWidth, windowHeight);
+        var ocrParsed = ParseUnreadChats(chatListLines, navBadge, windowWidth, windowHeight);
+        List<WhatsAppParsedChatRow> chats = ocrParsed
+            .Select(c => new WhatsAppParsedChatRow
+            {
+                ChatName = c.Name,
+                UnreadCount = c.Count,
+                ClickRegionX = c.ClickRegionX,
+                ClickRegionY = c.ClickRegionY
+            })
+            .ToList();
+
         var detectedBadgeCount = visualBadges?.Count ?? 0;
         if (visualBadges is { Count: > 0 })
         {
-            var chatListLines = FilterChatListLines(ocr.Lines, windowWidth, windowHeight);
             var linesForBadges = ResolveLinesForBadgeMatching(ocr.Lines, chatListLines, windowWidth, windowHeight);
             var badgeList = visualBadges.OrderBy(b => b.CenterY).ToList();
+            var badgeRows = ParseVisualBadgeRows(linesForBadges, windowWidth, windowHeight, badgeList, chatListLines);
 
-            chats = FinalizeUnreadChats(
-                ParseVisualBadgeRows(linesForBadges, windowWidth, windowHeight, badgeList, chatListLines),
-                navBadge,
-                capToNavBadge: false);
+            chats = MergeStructuredRows(chats, badgeRows);
 
             if (chats.Count < badgeList.Count)
             {
                 var filled = FillMissingBadgeRows(badgeList, chatListLines, windowWidth, windowHeight, chats);
-                chats = FinalizeUnreadChats(
-                    MergeStructuredRows(chats, filled),
-                    navBadge,
-                    capToNavBadge: false);
+                chats = MergeStructuredRows(chats, filled);
             }
-        }
-        else
-        {
-            chats = [];
         }
 
         chats = ExcludeOpenChatRows(chats, openChatName);
+        chats = FinalizeUnreadChats(chats, navBadge, capToNavBadge: false);
 
         var visibleNamed = chats.Count;
         var unreadChatCount = navBadge > 0
@@ -224,7 +241,7 @@ internal static class WhatsAppUnreadChatListParser
         foreach (var badge in visualBadges.OrderBy(b => b.CenterY))
         {
             if (badge.UnreadCount <= 0)
-                continue;
+                badge.UnreadCount = 1;
 
             var chatName = allChatListLines is { Count: > 0 }
                 ? FindChatNameNearY(allChatListLines, windowWidth, badge.CenterY, rowThreshold)
@@ -594,7 +611,7 @@ internal static class WhatsAppUnreadChatListParser
             .OrderBy(l => l.BoundingBox.Y)
             .ThenByDescending(l => l.Text.Trim().Length)
             .Select(l => CleanChatName(l.Text))
-            .FirstOrDefault(IsLikelyChatName);
+            .FirstOrDefault(name => IsLikelyChatName(name) || IsLikelyHeaderName(name));
 
         return string.IsNullOrWhiteSpace(candidate) ? null : candidate;
     }
@@ -803,33 +820,234 @@ internal static class WhatsAppUnreadChatListParser
         bool unreadOnly,
         bool fullWindowLayout = false)
     {
-        var rowThreshold = Math.Max(12, regionHeight / 80);
-        var clusters = ClusterLines(lines, rowThreshold);
-        var chats = new List<WhatsAppParsedChatRow>();
+        var filtered = navSplitRatio > 0 && !fullWindowLayout
+            ? FilterSidebarLines(lines, regionWidth, regionHeight, rightRatio: 0.78)
+            : fullWindowLayout
+                ? FilterChatListLines(lines, regionWidth, regionHeight)
+                : lines.Where(l => !string.IsNullOrWhiteSpace(l.Text)).ToList();
 
-        foreach (var cluster in clusters)
-        {
-            var badge = FindRowBadge(cluster, regionWidth, navSplitRatio, fullWindowLayout);
-            if (unreadOnly && badge <= 0)
-                continue;
-
-            var chatName = FindChatName(cluster, regionWidth, navSplitRatio, fullWindowLayout);
-            if (string.IsNullOrWhiteSpace(chatName))
-                continue;
-
-            var clickX = ComputeClickX(cluster, regionWidth, navSplitRatio, fullWindowLayout);
-            var clickY = cluster.Average(l => l.BoundingBox.Y + l.BoundingBox.Height / 2);
-
-            chats.Add(NormalizeChatRow(new WhatsAppParsedChatRow
+        var parsed = ParseUnreadChats(filtered, expectedTotal: 0, regionWidth, regionHeight);
+        var chats = parsed
+            .Select(c => new WhatsAppParsedChatRow
             {
-                ChatName = chatName,
-                UnreadCount = badge,
-                ClickRegionX = clickX,
-                ClickRegionY = (int)clickY
-            }));
+                ChatName = c.Name,
+                UnreadCount = c.Count,
+                ClickRegionX = c.ClickRegionX,
+                ClickRegionY = c.ClickRegionY
+            })
+            .Where(c => !unreadOnly || c.UnreadCount > 0)
+            .ToList();
+
+        return DeduplicateRows(chats.Where(c =>
+            (unreadOnly ? c.UnreadCount > 0 : true) && IsLikelyChatName(c.ChatName)).ToList());
+    }
+
+    /// <summary>
+    /// Groups multi-line WhatsApp sidebar OCR into unread chat rows (name + count per row).
+    /// </summary>
+    internal static List<UnreadChatInfo> ParseUnreadChats(
+        IReadOnlyList<RecognizedTextLine> ocrLines,
+        int expectedTotal,
+        int windowWidth = 0,
+        int windowHeight = 0)
+    {
+        Log.Debug("[ChatParser] Raw OCR line count: {Total}", ocrLines.Count);
+        foreach (var line in ocrLines)
+            Log.Debug("[ChatParser] Line Y={Y} Text='{Text}'", line.BoundingBox.Y, line.Text);
+
+        var groups = GroupLinesByChatRow(ocrLines);
+        Log.Debug("[ChatParser] Groups found: {Count}", groups.Count);
+
+        var result = new List<UnreadChatInfo>();
+        foreach (var group in groups)
+        {
+            var extracted = ExtractChatFromGroup(group, windowWidth);
+            if (extracted is null)
+                continue;
+
+            result.Add(extracted);
+            Log.Debug("[ChatParser] Parsed: '{Name}' = {Count} unread", extracted.Name, extracted.Count);
         }
 
-        return DeduplicateRows(chats.Where(c => IsLikelyChatName(c.ChatName)).ToList());
+        var parsedTotal = result.Sum(c => c.Count);
+        Log.Debug("[ChatParser] Total parsed={Parsed} vs expected={Expected}", parsedTotal, expectedTotal);
+        if (expectedTotal > 0 && parsedTotal != expectedTotal)
+        {
+            Log.Warning(
+                "[ChatParser] Parsed unread total {Parsed} does not match nav badge {Expected} — returning partial results",
+                parsedTotal,
+                expectedTotal);
+        }
+
+        return DeduplicateUnreadChats(result);
+    }
+
+    private static List<UnreadChatInfo> DeduplicateUnreadChats(IReadOnlyList<UnreadChatInfo> chats) =>
+        chats
+            .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(c => c.Count).First())
+            .OrderBy(c => c.ClickRegionY)
+            .ToList();
+
+    private static List<List<RecognizedTextLine>> GroupLinesByChatRow(IReadOnlyList<RecognizedTextLine> lines)
+    {
+        var sorted = lines
+            .Where(l => !string.IsNullOrWhiteSpace(l.Text))
+            .Where(l => !IsPinOrSymbol(l.Text.Trim()))
+            .OrderBy(l => l.BoundingBox.Y)
+            .ToList();
+
+        var groups = new List<List<RecognizedTextLine>>();
+        List<RecognizedTextLine>? current = null;
+        var groupStartY = 0;
+
+        foreach (var line in sorted)
+        {
+            var y = line.BoundingBox.Y;
+            if (current is null || y - groupStartY > ChatRowHeightPx)
+            {
+                current = [];
+                groups.Add(current);
+                groupStartY = y;
+            }
+
+            current.Add(line);
+        }
+
+        return groups;
+    }
+
+    private static UnreadChatInfo? ExtractChatFromGroup(
+        IReadOnlyList<RecognizedTextLine> group,
+        int windowWidth)
+    {
+        if (group.Count == 0)
+            return null;
+
+        var ordered = group.OrderBy(l => l.BoundingBox.Y).ToList();
+        var texts = ordered
+            .Select(l => l.Text.Trim())
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Where(t => !IsPinOrSymbol(t))
+            .Where(t => !SidebarNoise.Contains(t))
+            .ToList();
+
+        if (texts.Count == 0)
+            return null;
+
+        var unreadCount = 0;
+        foreach (var text in texts)
+        {
+            if (!IsUnreadCount(text) || IsTimestamp(text))
+                continue;
+
+            if (int.TryParse(text, out var n) && n is > 0 and <= 999 && n > unreadCount)
+                unreadCount = n;
+        }
+
+        if (unreadCount <= 0)
+            return null;
+
+        string? chatName = null;
+        RecognizedTextLine? nameLine = null;
+
+        if (texts.Count > 0 && IsUnreadCount(texts[0]) && !IsTimestamp(texts[0]))
+        {
+            for (var i = 1; i < ordered.Count; i++)
+            {
+                var text = ordered[i].Text.Trim();
+                if (!IsValidParserName(text))
+                    continue;
+
+                chatName = CleanChatName(text);
+                nameLine = ordered[i];
+                break;
+            }
+        }
+
+        if (chatName is null)
+        {
+            foreach (var line in ordered)
+            {
+                var text = line.Text.Trim();
+                if (!IsValidParserName(text))
+                    continue;
+
+                chatName = CleanChatName(text);
+                nameLine = line;
+                break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(chatName))
+            return null;
+
+        var clickY = (int)Math.Round(ordered.Average(l => l.BoundingBox.Y + l.BoundingBox.Height / 2.0));
+        var clickX = nameLine is not null
+            ? (int)Math.Round(nameLine.BoundingBox.X + nameLine.BoundingBox.Width / 2.0)
+            : windowWidth > 0
+                ? (int)(windowWidth * 0.15)
+                : 120;
+
+        return new UnreadChatInfo
+        {
+            Name = chatName,
+            Count = unreadCount,
+            ClickRegionX = clickX,
+            ClickRegionY = clickY
+        };
+    }
+
+    private static bool IsTimestamp(string text)
+    {
+        var trimmed = text.Trim();
+        if (TimestampWords.Contains(trimmed))
+            return true;
+
+        if (TimeOfDayRegex.IsMatch(trimmed))
+            return true;
+
+        if (DateRegex.IsMatch(trimmed))
+            return true;
+
+        return TimeRegex.IsMatch(trimmed);
+    }
+
+    private static bool IsUnreadCount(string text) =>
+        BadgeRegex.IsMatch(text.Trim());
+
+    private static bool IsPinOrSymbol(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+
+        var trimmed = text.Trim();
+        if (trimmed.Length == 1 && !char.IsLetterOrDigit(trimmed[0]))
+            return true;
+
+        return trimmed is "📌" or "•" or "·";
+    }
+
+    private static bool IsValidParserName(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var trimmed = text.Trim();
+        if (trimmed.StartsWith('~'))
+            return false;
+        if (SidebarNoise.Contains(trimmed))
+            return false;
+        if (MessagePreviewNoise.Contains(trimmed))
+            return false;
+        if (IsLikelyMessagePreview(trimmed))
+            return false;
+        if (IsUnreadCount(trimmed) || IsTimestamp(trimmed))
+            return false;
+        if (trimmed.Length is < 2 or > 40)
+            return false;
+
+        return true;
     }
 
     private static int ComputeClickX(
@@ -1095,32 +1313,9 @@ internal static class WhatsAppUnreadChatListParser
                (leftEdge >= nameLeft && leftEdge <= nameRight);
     }
 
-    internal static bool IsLikelyChatName(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
+    internal static bool IsLikelyChatName(string text) => WhatsAppChatNameRules.IsLikelyChatName(text);
 
-        var trimmed = text.Trim();
-        if (trimmed.Length < 2 || trimmed.Length > 64)
-            return false;
-        if (trimmed.StartsWith('~'))
-            return false;
-        if (SidebarNoise.Contains(trimmed))
-            return false;
-        if (MessagePreviewNoise.Contains(trimmed))
-            return false;
-        if (BadgeRegex.IsMatch(trimmed))
-            return false;
-        if (TimeRegex.IsMatch(trimmed))
-            return false;
-        if (trimmed.All(char.IsDigit))
-            return false;
-        if (trimmed.Length <= 8 && trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 1 &&
-            trimmed.All(c => char.IsLower(c) || char.IsDigit(c)))
-            return false;
-
-        return true;
-    }
+    internal static bool IsLikelyMessagePreview(string text) => WhatsAppChatNameRules.IsLikelyMessagePreview(text);
 
     internal static bool NamesMatch(string requested, string candidate)
     {
@@ -1184,6 +1379,14 @@ internal static class WhatsAppUnreadChatListParser
 
         return clusters;
     }
+}
+
+internal sealed class UnreadChatInfo
+{
+    public string Name { get; init; } = string.Empty;
+    public int Count { get; init; }
+    public int ClickRegionX { get; init; }
+    public int ClickRegionY { get; init; }
 }
 
 internal sealed class WhatsAppParsedChatRow

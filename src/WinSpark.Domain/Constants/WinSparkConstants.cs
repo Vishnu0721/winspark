@@ -16,7 +16,8 @@ public static class WinSparkConstants
     public const int DefaultRetentionDays = 30;
     public const int EventBusHandlerTimeoutMs = 5000;
     public const int EventBusSlowHandlerThresholdMs = 1000;
-    public const int SchemaVersion = 15;
+    public const int SchemaVersion = 17;
+    public const string SettingsWhatsAppFetchRelayEnabled = "whatsapp.fetch_relay.enabled";
     public const string SettingsWhatsAppUserApprovedSendTest = "connectors.whatsapp.user_approved_send_test";
     public const string SettingsRetentionDays = "retention.days";
     public const string SettingsSafetyRequireDangerousConfirm = "safety.require_dangerous_confirm";

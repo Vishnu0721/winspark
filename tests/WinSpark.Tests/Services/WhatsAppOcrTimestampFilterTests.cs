@@ -622,4 +622,24 @@ public sealed class WhatsAppOcrTimestampFilterTests
 
         Assert.Equal("hmm", latest);
     }
+
+    [Fact]
+    public void LooksLikeWinSparkPanelOcr_detects_own_ui_labels()
+    {
+        var panelText =
+            "LATEST MESSAGE AUTO QUEUE Captured 16 messages via OCR-ScreenChat SUGGESTED REPLY Capture & draft reply";
+
+        Assert.True(WhatsAppOcrQualityHelper.LooksLikeWinSparkPanelOcr(panelText));
+        Assert.True(WhatsAppOcrQualityHelper.IsGarbageMessage(panelText));
+        Assert.False(WhatsAppOcrQualityHelper.IsValidIncomingReplyTarget(panelText));
+    }
+
+    [Fact]
+    public void IsWinSparkUiNoise_detects_auto_queue_compose_ocr()
+    {
+        var text = "A TO Q'EUE auto queue (analyze open chat";
+
+        Assert.True(WhatsAppOcrQualityHelper.IsWinSparkUiNoise(text));
+        Assert.False(WhatsAppOcrQualityHelper.DraftTextPresent(text, "What's that about? Sounds interesting!"));
+    }
 }

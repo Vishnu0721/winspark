@@ -1,3 +1,4 @@
+using WinSpark.AI.Agents.Communication;
 using WinSpark.Domain.Constants;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Connectors;
@@ -7,6 +8,7 @@ using WinSpark.Domain.Models.Agents;
 using WinSpark.Domain.Models.AI;
 using WinSpark.Domain.Models.Automation;
 using WinSpark.Domain.Models.Communication;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.AI.Agents.Communication;
 
@@ -67,6 +69,13 @@ public sealed class WhatsAppAgent : CommunicationAgentBase
         if (processName.Contains("whatsapp", StringComparison.OrdinalIgnoreCase))
             return true;
 
+        if (WhatsAppWindowTitles.IsWebViewHostProcess(processName))
+        {
+            var snapshot = _discoveryEngine.CurrentSnapshot;
+            return snapshot?.Windows.Any(w =>
+                WhatsAppWindowTitles.IsObservationTarget(w.ProcessName, w.Title)) == true;
+        }
+
         return base.SupportsProcess(processName);
     }
 
@@ -94,7 +103,11 @@ public sealed class WhatsAppAgent : CommunicationAgentBase
         await _discoveryEngine.DiscoverAsync(cancellationToken).ConfigureAwait(false);
         var detection = await WhatsAppDetector.DetectAsync(_discoveryEngine, _intelligenceEngine, cancellationToken).ConfigureAwait(false);
         var window = detection.MainWindow
-            ?? _discoveryEngine.CurrentSnapshot?.Windows.FirstOrDefault(WhatsAppDetector.IsWhatsAppWindow);
+            ?? _discoveryEngine.CurrentSnapshot?.Windows
+                .Where(w => WhatsAppWindowTitles.IsObservationTarget(w.ProcessName, w.Title))
+                .OrderByDescending(w => WhatsAppWindowTitles.ScoreObservationWindow(w.ProcessName, w.Title))
+                .ThenByDescending(w => w.IsActive)
+                .FirstOrDefault();
 
         if (window is null)
         {

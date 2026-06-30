@@ -1,0 +1,29 @@
+using WinSpark.Domain.Entities;
+
+namespace WinSpark.Domain.Interfaces.Connectors;
+
+public interface IWhatsAppFetchRelayService
+{
+    bool IsRelayEnabled { get; }
+    bool IsLocalMockRunning { get; }
+    event EventHandler? RelayStatusChanged;
+
+    Task<bool> GetRelayEnabledAsync(CancellationToken cancellationToken = default);
+    Task SetRelayEnabledAsync(bool enabled, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<WhatsAppFetchBindingEntity>> GetBindingsAsync(CancellationToken cancellationToken = default);
+    Task SaveBindingAsync(WhatsAppFetchBindingEntity binding, CancellationToken cancellationToken = default);
+    Task DeleteBindingAsync(string bindingId, CancellationToken cancellationToken = default);
+    Task PauseBindingAsync(string bindingId, CancellationToken cancellationToken = default);
+    Task ResumeBindingAsync(string bindingId, CancellationToken cancellationToken = default);
+    Task PollBindingNowAsync(string bindingId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<WhatsAppFetchRelayMessageEntity>> GetRecentMessagesAsync(CancellationToken cancellationToken = default);
+    Task InjectTestMessageAsync(string groupName, string messageText, CancellationToken cancellationToken = default);
+    Task SyncSchedulerAsync(CancellationToken cancellationToken = default);
+    Task ProcessTickAsync(CancellationToken cancellationToken = default);
+    Task PollBindingAsync(string bindingId, CancellationToken cancellationToken = default);
+    Task TriggerPollNowAsync(CancellationToken cancellationToken = default);
+    Task<string> ExportBindingsJsonAsync(CancellationToken cancellationToken = default);
+    Task<int> ImportBindingsJsonAsync(string json, CancellationToken cancellationToken = default);
+    string? LastTickHint { get; }
+    int GetMockQueuedCount(string groupName);
+}

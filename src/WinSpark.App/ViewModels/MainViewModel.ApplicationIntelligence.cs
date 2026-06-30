@@ -12,6 +12,7 @@ using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Models.Agents;
 using WinSpark.Domain.Models.Automation;
 using WinSpark.Domain.Models.Communication;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.App.ViewModels;
 
@@ -175,17 +176,18 @@ public partial class MainViewModel
 
             var insights = await commAgent.GetInsightsAsync().ConfigureAwait(false);
 
-            if (IsWhatsAppProcess(processName))
+            if (IsWhatsAppAppContext(processName, activeTitle))
             {
                 var deep = await _appIntelSettings.GetValueAsync(WinSparkConstants.SettingsWhatsAppDeepContextAccess).ConfigureAwait(false);
                 var deepEnabled = string.Equals(deep, "true", StringComparison.OrdinalIgnoreCase);
 
                 var lastTitleEvent = Events
-                    .Where(e => IsWhatsAppProcess(e.ProcessName) && e.EventType == EventTypeKind.WindowTitleChanged)
+                    .Where(e => IsWhatsAppRelatedEvent(e))
+                    .Where(e => e.EventType == EventTypeKind.WindowTitleChanged)
                     .OrderByDescending(e => e.OccurredAtUtc)
                     .FirstOrDefault();
                 var lastWhatsAppEvent = Events
-                    .Where(e => IsWhatsAppProcess(e.ProcessName))
+                    .Where(e => IsWhatsAppRelatedEvent(e))
                     .OrderByDescending(e => e.OccurredAtUtc)
                     .FirstOrDefault();
 
@@ -202,7 +204,7 @@ public partial class MainViewModel
                 var unreadChatsDetailLocal = string.Empty;
                 var connectorUnreadResolved = false;
 
-                if (IsWhatsAppProcess(processName))
+                if (IsWhatsAppAppContext(processName, activeTitle))
                 {
                     var sidebarUnread = GetCachedWhatsAppUnreadSnapshot();
                     if (sidebarUnread is not null &&
@@ -325,7 +327,7 @@ public partial class MainViewModel
         }
 
         var events = Events
-            .Where(e => EventMatchesApp(e, processName))
+            .Where(e => EventMatchesApp(e, processName, activeTitle))
             .Take(25)
             .ToList();
 
@@ -340,7 +342,7 @@ public partial class MainViewModel
 
         var runningTime = earliestStart != default
             ? FormatRunningTime(DateTime.UtcNow - earliestStart)
-            : IsWhatsAppProcess(processName)
+            : IsWhatsAppAppContext(processName, activeTitle)
                 ? "Running"
                 : "Information currently unavailable";
 
@@ -369,7 +371,15 @@ public partial class MainViewModel
             SelectedAppAgentName = commAgent?.DisplayName ?? appAgent?.DisplayName ?? "None";
             SelectedAppHasAgent = appAgent is not null || commAgent is not null;
                 SelectedAppIsCommunication = commAgent is not null;
-                UpdateWhatsAppSelectionState(processName, SelectedWindow?.Title);
+                UpdateWhatsAppSelectionState(
+                    processName,
+                    SelectedApplication?.Windows
+                        .Where(w => IsWhatsAppObservationTarget(w.ProcessName, w.Title))
+                        .OrderByDescending(w => w.IsActive)
+                        .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title))
+                        .Select(w => w.Title)
+                        .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))
+                        ?? SelectedWindow?.Title);
 
             SelectedAppEvents.Clear();
             foreach (var e in events) SelectedAppEvents.Add(e);
@@ -404,10 +414,10 @@ public partial class MainViewModel
         if (string.IsNullOrWhiteSpace(detail))
             detail = activeTitle;
 
-        if (string.IsNullOrWhiteSpace(detail) && IsWhatsAppProcess(processName))
+        if (string.IsNullOrWhiteSpace(detail) && IsWhatsAppAppContext(processName, null))
         {
             var lastTitleEvent = Events
-                .Where(e => IsWhatsAppProcess(e.ProcessName) && e.EventType == EventTypeKind.WindowTitleChanged)
+                .Where(e => IsWhatsAppRelatedEvent(e) && e.EventType == EventTypeKind.WindowTitleChanged)
                 .OrderByDescending(e => e.OccurredAtUtc)
                 .FirstOrDefault();
             if (lastTitleEvent is not null)
@@ -432,10 +442,10 @@ public partial class MainViewModel
         parts.Add($"Unread: {insights.UnreadMessageCount}");
         parts.Add($"Priority: {insights.PriorityScore:P0}");
 
-        if (IsWhatsAppProcess(processName))
+        if (IsWhatsAppAppContext(processName, null))
         {
             var titleChanges = Events.Count(e =>
-                IsWhatsAppProcess(e.ProcessName) && e.EventType == EventTypeKind.WindowTitleChanged);
+                IsWhatsAppRelatedEvent(e) && e.EventType == EventTypeKind.WindowTitleChanged);
             if (titleChanges > 0)
                 parts.Add($"Chat switches: {titleChanges}");
         }
@@ -443,17 +453,25 @@ public partial class MainViewModel
         return string.Join("; ", parts);
     }
 
-    private static bool EventMatchesApp(EventItemViewModel e, string processName)
+    private bool EventMatchesApp(EventItemViewModel e, string processName, string? activeTitle)
     {
         if (e.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase))
             return true;
 
-        if (IsWhatsAppProcess(processName))
-            return IsWhatsAppProcess(e.ProcessName);
+        if (IsWhatsAppAppContext(processName, activeTitle))
+            return IsWhatsAppRelatedEvent(e);
 
         var baseName = NormalizeProcessBase(processName);
         return e.ProcessName.Contains(baseName, StringComparison.OrdinalIgnoreCase);
     }
+
+    private bool IsWhatsAppAppContext(string? processName, string? activeTitle) =>
+        SelectedAppIsWhatsApp ||
+        IsWhatsAppObservationTarget(processName, activeTitle) ||
+        IsWhatsAppProcess(processName);
+
+    private static bool IsWhatsAppRelatedEvent(EventItemViewModel e) =>
+        IsWhatsAppObservationTarget(e.ProcessName, e.WindowTitle);
 
     private static bool IsWhatsAppProcess(string? processName) =>
         !string.IsNullOrWhiteSpace(processName) &&
@@ -484,7 +502,7 @@ public partial class MainViewModel
 
     private bool IsWhatsAppSelected() =>
         SelectedApplication is not null &&
-        IsWhatsAppProcess(SelectedApplication.ProcessName);
+        IsWhatsAppAppContext(SelectedApplication.ProcessName, SelectedWindow?.Title);
 
     private static DateTime? TryGetProcessStartTimeUtc(int? processId)
     {

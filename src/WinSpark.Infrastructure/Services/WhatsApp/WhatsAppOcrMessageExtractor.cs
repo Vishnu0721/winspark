@@ -3,6 +3,7 @@ using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Vision;
 using WinSpark.Domain.Models.AI;
 using WinSpark.Domain.Models.Vision;
+using WinSpark.Domain.Utilities;
 using OcrExtractionResult = WinSpark.Domain.Models.Vision.OcrExtractionResult;
 using WinSpark.Infrastructure.Connectors.WhatsApp;
 using WinSpark.Infrastructure.Native;
@@ -15,8 +16,8 @@ namespace WinSpark.Infrastructure.Services.WhatsApp;
 /// </summary>
 public sealed class WhatsAppOcrMessageExtractor
 {
-    private const int FocusMaxAttempts = 3;
-    private const int FocusDelayMs = 250;
+    private const int FocusMaxAttempts = 2;
+    private const int FocusDelayMs = 100;
 
     private readonly IWindowVisualCaptureService _capture;
     private readonly IOcrService _ocr;
@@ -37,7 +38,8 @@ public sealed class WhatsAppOcrMessageExtractor
 
     public WhatsAppCaptureTrace? LastTrace => _traceStore.LastTrace;
 
-    private const int WebViewRenderDelayMs = 600;
+    private const int WebViewRenderDelayMs = 250;
+    private const int WebViewRenderDelayWhenForegroundMs = 80;
 
     public async Task<WhatsAppOcrExtractionResult> ExtractAsync(
         long windowHandle,
@@ -93,8 +95,10 @@ public sealed class WhatsAppOcrMessageExtractor
         CancellationToken cancellationToken = default)
     {
         _ = chatId;
-        var proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
-        if (proc is null)
+        var handle = WhatsAppCaptureHandleResolver.GetMainWindowHandle();
+        if (handle <= 0)
+            handle = WhatsAppCaptureHandleResolver.FindBestWhatsAppWindow();
+        if (handle <= 0)
         {
             var failTrace = BuildFailedTrace(0, 0, "WhatsApp", WhatsAppCaptureFailureReason.WindowNotFound, []);
             _traceStore.Set(failTrace);
@@ -106,7 +110,7 @@ public sealed class WhatsAppOcrMessageExtractor
             });
         }
 
-        return ExtractAsync(proc.MainWindowHandle.ToInt64(), cancellationToken);
+        return ExtractAsync(handle, cancellationToken);
     }
 
     private async Task<CaptureCoreResult> CaptureCoreAsync(
@@ -142,26 +146,30 @@ public sealed class WhatsAppOcrMessageExtractor
     {
         var attempts = new List<WhatsAppCaptureStrategyAttempt>();
 
-        windowHandle = WhatsAppCaptureHandleResolver.Resolve(windowHandle);
-        if (windowHandle <= 0)
+        var observationHandle = WhatsAppCaptureHandleResolver.Resolve(windowHandle);
+        if (observationHandle <= 0)
         {
             var failedTrace = BuildFailedTrace(windowHandle, 0, string.Empty, WhatsAppCaptureFailureReason.WindowNotFound, attempts);
             _traceStore.Set(failedTrace);
             return CaptureCoreResult.Fail(failedTrace, WhatsAppCaptureFailureReason.WindowNotFound);
         }
 
-        var handle = new IntPtr(windowHandle);
+        var captureBoundsHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(observationHandle);
+        if (captureBoundsHandle <= 0)
+            captureBoundsHandle = observationHandle;
+
+        var handle = new IntPtr(captureBoundsHandle);
         if (!WindowActionNativeMethods.IsWindow(handle))
         {
-            var failedTrace = BuildFailedTrace(windowHandle, 0, string.Empty, WhatsAppCaptureFailureReason.WindowNotFound, attempts);
+            var failedTrace = BuildFailedTrace(captureBoundsHandle, 0, string.Empty, WhatsAppCaptureFailureReason.WindowNotFound, attempts);
             _traceStore.Set(failedTrace);
             return CaptureCoreResult.Fail(failedTrace, WhatsAppCaptureFailureReason.WindowNotFound);
         }
 
-        var processId = TryGetProcessId(windowHandle);
+        var processId = TryGetProcessId(captureBoundsHandle);
         var windowTitle = TryGetWindowTitle(handle);
 
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(windowHandle, out var screenRect, out var windowWidth, out var windowHeight))
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(captureBoundsHandle, out var screenRect, out var windowWidth, out var windowHeight))
         {
             var failedTrace = BuildFailedTrace(windowHandle, processId, windowTitle, WhatsAppCaptureFailureReason.RegionMismatch, attempts);
             _traceStore.Set(failedTrace);
@@ -176,9 +184,9 @@ public sealed class WhatsAppOcrMessageExtractor
 
         if (requireForegroundFocus)
         {
-            (focusOk, setFgResult, fgHandle) = await EnsureForegroundVerifiedAsync(windowHandle, cancellationToken).ConfigureAwait(false);
+            (focusOk, setFgResult, fgHandle) = await EnsureForegroundVerifiedAsync(captureBoundsHandle, cancellationToken).ConfigureAwait(false);
             if (focusOk)
-                WhatsAppKeyboardAutomation.ScrollChatToBottom(windowHandle);
+                WhatsAppKeyboardAutomation.ScrollChatToBottom(captureBoundsHandle);
 
             if (!focusOk)
             {
@@ -194,7 +202,7 @@ public sealed class WhatsAppOcrMessageExtractor
                 });
 
                 var focusTrace = BuildTrace(
-                    windowHandle, processId, windowTitle, attempts, regionBounds,
+                    captureBoundsHandle, processId, windowTitle, attempts, regionBounds,
                     rawOcr: string.Empty, confidence: 0, lineDiagnostics: [],
                     parsed: [], winning: string.Empty,
                     WhatsAppCaptureFailureReason.FocusFailure, null);
@@ -204,7 +212,14 @@ public sealed class WhatsAppOcrMessageExtractor
         }
 
         if (waitForWebViewRender)
-            await Task.Delay(WebViewRenderDelayMs, cancellationToken).ConfigureAwait(false);
+        {
+            var renderDelay = focusOk && WhatsAppForegroundHelper.IsCaptureForegroundReady(
+                captureBoundsHandle,
+                new IntPtr(fgHandle))
+                ? WebViewRenderDelayWhenForegroundMs
+                : WebViewRenderDelayMs;
+            await Task.Delay(renderDelay, cancellationToken).ConfigureAwait(false);
+        }
 
         string bestRaw = string.Empty;
         string bestStrategy = string.Empty;
@@ -220,7 +235,7 @@ public sealed class WhatsAppOcrMessageExtractor
         foreach (var profile in BuildMessageRegionProfiles(windowWidth, windowHeight, regionBounds))
         {
             var screenResult = await RunScreenMessageCaptureAsync(
-                windowHandle, fgHandle, setFgResult, profile.Bounds, profile.Name, cancellationToken).ConfigureAwait(false);
+                captureBoundsHandle, fgHandle, setFgResult, profile.Bounds, profile.Name, cancellationToken).ConfigureAwait(false);
 
             if (screenResult.Attempt.ImageByteCount == 0 || string.IsNullOrWhiteSpace(screenResult.OcrText))
             {
@@ -290,12 +305,12 @@ public sealed class WhatsAppOcrMessageExtractor
         if (validationOnly)
         {
             var printMsg = await RunPrintWindowDiagnosticAsync(
-                windowHandle, fgHandle, setFgResult, WindowCaptureArea.MessageArea, "DIAG-PrintWindow-MessageArea",
+                captureBoundsHandle, fgHandle, setFgResult, WindowCaptureArea.MessageArea, "DIAG-PrintWindow-MessageArea",
                 regionBounds, cancellationToken).ConfigureAwait(false);
             attempts.Add(printMsg);
 
             var printFull = await RunPrintWindowDiagnosticAsync(
-                windowHandle, fgHandle, setFgResult, WindowCaptureArea.FullWindow, "DIAG-PrintWindow-FullWindow",
+                captureBoundsHandle, fgHandle, setFgResult, WindowCaptureArea.FullWindow, "DIAG-PrintWindow-FullWindow",
                 regionBounds, cancellationToken).ConfigureAwait(false);
             attempts.Add(printFull);
         }
@@ -308,8 +323,16 @@ public sealed class WhatsAppOcrMessageExtractor
         var failureReason = ResolveFailureReason(bestRaw, bestMessages, imageBytes);
         var isSuccess = bestRaw.Length > 0 && bestMessages.Count >= 1;
 
+        if (isSuccess && WhatsAppOcrQualityHelper.LooksLikeWinSparkPanelOcr(bestRaw))
+        {
+            bestMessages = [];
+            bestRaw = string.Empty;
+            failureReason = WhatsAppCaptureFailureReason.BlankCapture;
+            isSuccess = false;
+        }
+
         var trace = BuildTrace(
-            windowHandle, processId, windowTitle, attempts, regionBounds,
+            captureBoundsHandle, processId, windowTitle, attempts, regionBounds,
             bestRaw, bestConfidence, bestLineDiagnostics,
             bestMessages.Select(m => m.Text).ToList(),
             bestStrategy,
@@ -338,13 +361,13 @@ public sealed class WhatsAppOcrMessageExtractor
         long windowHandle,
         CancellationToken cancellationToken)
     {
-        var handle = new IntPtr(windowHandle);
         var lastSetFg = false;
 
         for (var attempt = 0; attempt < FocusMaxAttempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            var handle = new IntPtr(windowHandle);
             if (NativeMethods.IsIconic(handle))
                 WindowActionNativeMethods.ShowWindow(handle, WindowActionNativeMethods.SW_RESTORE);
 
@@ -353,11 +376,17 @@ public sealed class WhatsAppOcrMessageExtractor
             await Task.Delay(FocusDelayMs, cancellationToken).ConfigureAwait(false);
 
             var fg = NativeMethods.GetForegroundWindow();
-            if (fg == handle)
+            if (WhatsAppForegroundHelper.IsCaptureForegroundReady(windowHandle, fg))
                 return (true, lastSetFg, fg.ToInt64());
         }
 
-        return (false, lastSetFg, NativeMethods.GetForegroundWindow().ToInt64());
+        var focused = await WhatsAppForegroundHelper.EnsureWhatsAppForegroundAsync(windowHandle, cancellationToken)
+            .ConfigureAwait(false);
+        var foregroundHandle = NativeMethods.GetForegroundWindow().ToInt64();
+        var ready = focused && WhatsAppForegroundHelper.IsCaptureForegroundReady(
+            windowHandle,
+            NativeMethods.GetForegroundWindow());
+        return (ready, lastSetFg, foregroundHandle);
     }
 
     private async Task<ScreenCaptureRunResult> RunScreenMessageCaptureAsync(

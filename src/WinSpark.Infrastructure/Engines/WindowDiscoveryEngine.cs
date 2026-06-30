@@ -193,49 +193,70 @@ public sealed class WindowDiscoveryEngine : IWindowDiscoveryEngine, IDisposable
         IntPtr foregroundHandle,
         Dictionary<int, (string ProcessName, string ExecutablePath)> processCache)
     {
-        if (windows.Any(w =>
-                w.ProcessName.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
-                !WhatsAppWindowTitles.IsAuxiliary(w.Title)))
+        var handle = WhatsAppCaptureHandleResolver.FindBestWhatsAppWindow();
+        if (handle <= 0)
+        {
+            Process? proc = null;
+            try
+            {
+                proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault()
+                       ?? Process.GetProcessesByName("WhatsApp.Root").FirstOrDefault();
+            }
+            catch
+            {
+                return;
+            }
+
+            if (proc is null)
+                return;
+
+            handle = WhatsAppCaptureHandleResolver.Resolve(proc.MainWindowHandle.ToInt64());
+            if (handle <= 0)
+                return;
+        }
+
+        if (windows.Any(w => w.Handle == handle))
             return;
 
-        Process? proc = null;
+        string title;
+        int processId;
+        string processName;
+        string executablePath;
         try
         {
-            proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault()
-                   ?? Process.GetProcessesByName("WhatsApp.Root").FirstOrDefault();
+            NativeMethods.GetWindowThreadProcessId(new IntPtr(handle), out var pid);
+            processId = (int)pid;
+            var len = NativeMethods.GetWindowTextLength(new IntPtr(handle));
+            title = string.Empty;
+            if (len > 0)
+            {
+                var sb = new System.Text.StringBuilder(len + 1);
+                _ = NativeMethods.GetWindowText(new IntPtr(handle), sb, sb.Capacity);
+                title = sb.ToString();
+            }
+
+            if (string.IsNullOrWhiteSpace(title) || WhatsAppWindowTitles.IsAuxiliary(title))
+                title = "WhatsApp";
+
+            if (!processCache.TryGetValue(processId, out var processInfo))
+                processInfo = ResolveProcessInfo(processId);
+
+            processName = processInfo.ProcessName;
+            executablePath = processInfo.ExecutablePath;
         }
         catch
         {
             return;
         }
 
-        if (proc is null)
-            return;
-
-        var handle = WhatsAppCaptureHandleResolver.FindBestWhatsAppWindow();
-        if (handle <= 0)
-            handle = WhatsAppCaptureHandleResolver.Resolve(proc.MainWindowHandle.ToInt64());
-        if (handle <= 0)
-            return;
-
-        if (windows.Any(w => w.Handle == handle))
-            return;
-
-        var title = proc.MainWindowTitle;
-        if (string.IsNullOrWhiteSpace(title) || WhatsAppWindowTitles.IsAuxiliary(title))
-            title = "WhatsApp";
-
-        if (!processCache.TryGetValue(proc.Id, out var processInfo))
-            processInfo = ResolveProcessInfo(proc.Id);
-
         windows.Add(new WindowInfo
         {
             Handle = handle,
             Title = title,
-            ProcessName = processInfo.ProcessName,
+            ProcessName = processName,
             FriendlyName = "WhatsApp",
-            ProcessId = proc.Id,
-            ExecutablePath = processInfo.ExecutablePath,
+            ProcessId = processId,
+            ExecutablePath = executablePath,
             IsActive = new IntPtr(handle) == foregroundHandle
         });
     }

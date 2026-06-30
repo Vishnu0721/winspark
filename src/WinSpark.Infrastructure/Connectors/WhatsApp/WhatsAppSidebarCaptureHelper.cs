@@ -14,7 +14,7 @@ internal static class WhatsAppSidebarCaptureHelper
 {
     private const int FocusMaxAttempts = 3;
     private const int FocusDelayMs = 250;
-    private const int RenderSettleMs = 600;
+    private const int RenderSettleMs = 200;
 
     public static async Task<byte[]> CaptureRegionBestEffortAsync(
         IWindowVisualCaptureService capture,
@@ -25,7 +25,11 @@ internal static class WhatsAppSidebarCaptureHelper
         if (windowHandle <= 0 || region.Width <= 0 || region.Height <= 0)
             return [];
 
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(windowHandle, out var screenRect, out _, out _))
+        var boundsHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (boundsHandle <= 0)
+            boundsHandle = windowHandle;
+
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(boundsHandle, out var screenRect, out _, out _))
             return [];
 
         var screenRegion = ToScreenRegion(screenRect, region);
@@ -37,7 +41,11 @@ internal static class WhatsAppSidebarCaptureHelper
         long windowHandle,
         CancellationToken cancellationToken)
     {
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(windowHandle, out var screenRect, out var windowWidth, out var windowHeight))
+        var boundsHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (boundsHandle <= 0)
+            boundsHandle = windowHandle;
+
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(boundsHandle, out var screenRect, out var windowWidth, out var windowHeight))
             return ([], new CaptureRegion());
 
         var screenRegion = new CaptureRegion
@@ -61,57 +69,8 @@ internal static class WhatsAppSidebarCaptureHelper
             Height = windowRegion.Height
         };
 
-    public static async Task<bool> EnsureWhatsAppForegroundAsync(long windowHandle, CancellationToken cancellationToken)
-    {
-        if (windowHandle <= 0)
-            return false;
-
-        var handle = new IntPtr(windowHandle);
-        if (!WindowActionNativeMethods.IsWindow(handle))
-            return false;
-
-        NativeMethods.GetWindowThreadProcessId(handle, out var targetProcessId);
-        var currentThread = WindowActionNativeMethods.GetCurrentThreadId();
-
-        for (var attempt = 0; attempt < FocusMaxAttempts; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (NativeMethods.IsIconic(handle))
-                WindowActionNativeMethods.ShowWindow(handle, WindowActionNativeMethods.SW_RESTORE);
-
-            var foreground = NativeMethods.GetForegroundWindow();
-            if (foreground != handle)
-            {
-                var foregroundThread = NativeMethods.GetWindowThreadProcessId(foreground, out _);
-                var attached = false;
-                try
-                {
-                    if (foregroundThread != 0 && foregroundThread != currentThread)
-                        attached = WindowActionNativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
-
-                    if (targetProcessId > 0)
-                        WindowActionNativeMethods.AllowSetForegroundWindow(targetProcessId);
-
-                    WindowActionNativeMethods.AllowSetForegroundWindow((uint)Process.GetCurrentProcess().Id);
-                    WindowActionNativeMethods.SetForegroundWindow(handle);
-                    WindowActionNativeMethods.BringWindowToTop(handle);
-                }
-                finally
-                {
-                    if (attached)
-                        WindowActionNativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
-                }
-            }
-
-            await Task.Delay(FocusDelayMs, cancellationToken).ConfigureAwait(false);
-
-            if (NativeMethods.GetForegroundWindow() == handle)
-                return true;
-        }
-
-        return NativeMethods.GetForegroundWindow() == handle;
-    }
+    public static async Task<bool> EnsureWhatsAppForegroundAsync(long windowHandle, CancellationToken cancellationToken) =>
+        await WhatsAppForegroundHelper.EnsureWhatsAppForegroundAsync(windowHandle, cancellationToken).ConfigureAwait(false);
 
     public static Task WaitForRenderAsync(CancellationToken cancellationToken) =>
         Task.Delay(RenderSettleMs, cancellationToken);

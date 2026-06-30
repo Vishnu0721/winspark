@@ -44,9 +44,12 @@ public static class WhatsAppWindowTitles
         !string.IsNullOrWhiteSpace(title) &&
         (title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) || title.Length >= 3);
 
-    public static int ScoreChatWindow(string? title)
+    public static int ScoreChatWindow(string? title) =>
+        ScoreObservationWindow(null, title);
+
+    public static int ScoreObservationWindow(string? processName, string? title)
     {
-        if (!IsPreferredChatWindow(title))
+        if (!IsObservationTarget(processName, title))
             return int.MinValue;
 
         var score = 0;
@@ -55,19 +58,120 @@ public static class WhatsAppWindowTitles
         if (title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
             score += 20;
         score += Math.Min(title.Length, 80);
+
+        if (IsWebViewHostProcess(processName) &&
+            title.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
+        {
+            score += 5000;
+        }
+
+        if (title.Contains("- WhatsApp", StringComparison.OrdinalIgnoreCase))
+            score += 2000;
+
+        if (UnreadBadgeTitlePattern().IsMatch(title))
+            score += 1500;
+
+        if (IsGenericShellTitle(processName, title))
+            score -= 4000;
+
         return score;
+    }
+
+    public static bool IsGenericShellTitle(string? processName, string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            return false;
+
+        if (!title.Trim().Equals("WhatsApp", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return WhatsAppProcessHelper.IsDesktopProcessName(processName) ||
+               processName?.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) == true;
     }
 
     public static bool IsObservationTarget(string? processName, string? windowTitle)
     {
-        if (!string.IsNullOrWhiteSpace(processName) &&
-            processName.Contains("whatsapp", StringComparison.OrdinalIgnoreCase))
+        if (IsEditorOrIdeProcess(processName))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(windowTitle) && LooksLikeNonWhatsAppWindowTitle(windowTitle))
+            return false;
+
+        if (IsWebViewHostProcess(processName) &&
+            !string.IsNullOrWhiteSpace(windowTitle) &&
+            windowTitle.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
+            !IsAuxiliary(windowTitle))
         {
             return true;
         }
 
-        return !string.IsNullOrWhiteSpace(windowTitle) &&
-               windowTitle.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase) &&
-               !IsAuxiliary(windowTitle);
+        if (!string.IsNullOrWhiteSpace(processName) &&
+            WhatsAppProcessHelper.IsDesktopProcessName(processName))
+        {
+            return string.IsNullOrWhiteSpace(windowTitle) || !IsAuxiliary(windowTitle);
+        }
+
+        return IsLikelyWhatsAppShellTitle(windowTitle);
     }
+
+    private static bool IsEditorOrIdeProcess(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName))
+            return false;
+
+        var baseName = processName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? processName[..^4]
+            : processName;
+
+        return baseName.Equals("Cursor", StringComparison.OrdinalIgnoreCase) ||
+               baseName.Equals("Code", StringComparison.OrdinalIgnoreCase) ||
+               baseName.Equals("devenv", StringComparison.OrdinalIgnoreCase) ||
+               baseName.Equals("idea64", StringComparison.OrdinalIgnoreCase) ||
+               baseName.Equals("notepad++", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool LooksLikeNonWhatsAppWindowTitle(string title)
+    {
+        var trimmed = title.Trim();
+        if (trimmed.Contains(".cs", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains(".tsx", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains(".js", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains(".py", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return trimmed.Contains(" - Cursor", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Contains(" - Visual Studio", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Contains(" - winspark", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Contains("winSpark -", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsLikelyWhatsAppShellTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title) || IsAuxiliary(title))
+            return false;
+
+        var trimmed = title.Trim();
+        if (trimmed.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("WhatsApp Desktop", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (UnreadBadgeTitlePattern().IsMatch(trimmed))
+            return true;
+
+        return trimmed.Contains("- WhatsApp", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// WebView2-hosted WhatsApp Desktop (msedgewebview2) is a valid host when the title references WhatsApp.
+    /// </summary>
+    public static bool IsWebViewHostProcess(string? processName) =>
+        !string.IsNullOrWhiteSpace(processName) &&
+        processName.Contains("msedgewebview2", StringComparison.OrdinalIgnoreCase);
+
+    private static System.Text.RegularExpressions.Regex UnreadBadgeTitlePattern() =>
+        new(@"\(\d+\)\s*WhatsApp", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 }

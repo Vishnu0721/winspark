@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 
 using System.Windows.Automation;
 
+using WinSpark.Domain.Utilities;
+
 using Rect = System.Windows.Rect;
 
 
@@ -59,6 +61,362 @@ internal static class WhatsAppChatListUiAutomation
     internal static IReadOnlyList<UnreadChatRow> ExtractChatListRowsForMerge(long windowHandle) =>
 
         ExtractChatListRows(windowHandle, requireUnreadBadge: false);
+
+
+
+    internal sealed record SearchResultRow(string ChatName, int ClickScreenX, int ClickScreenY, bool ActivatedViaUia);
+
+
+
+    /// <summary>
+
+    /// First chat-list row below search filters whose name matches the requested group.
+
+    /// Prefers UIA invoke/select on the row; otherwise returns a left-side click point on the row.
+
+    /// </summary>
+
+    internal static SearchResultRow? TryFindFirstSearchResultRow(
+
+        long windowHandle,
+
+        double minScreenY,
+
+        string expectedGroupName)
+
+    {
+
+        if (windowHandle <= 0 || string.IsNullOrWhiteSpace(expectedGroupName))
+
+            return null;
+
+
+
+        try
+
+        {
+
+            var root = AutomationElement.FromHandle(new IntPtr(windowHandle));
+
+            if (root is null)
+
+                return null;
+
+
+
+            var windowRect = SafeRect(root);
+
+            if (windowRect.Width <= 0 || windowRect.Height <= 0)
+
+                return null;
+
+
+
+            var listItems = FindSearchResultListItems(root, windowRect, minScreenY);
+
+            foreach (var item in listItems)
+
+            {
+
+                var rect = SafeRect(item);
+
+                if (!IsSearchResultRowShape(rect, minScreenY))
+
+                    continue;
+
+
+
+                var parsed = TryParseListItem(item, windowRect, requireUnreadBadge: false);
+
+                if (parsed is null || IsSearchUiNoise(parsed.ChatName))
+
+                    continue;
+
+
+
+                if (!NamesMatchSearchResult(expectedGroupName, parsed.ChatName))
+
+                    continue;
+
+
+
+                var (clickX, clickY) = GetSearchResultClickPoint(rect);
+
+                var activated = TryActivateListItem(item);
+
+                return new SearchResultRow(parsed.ChatName, clickX, clickY, activated);
+
+            }
+
+
+
+            return null;
+
+        }
+
+        catch
+
+        {
+
+            return null;
+
+        }
+
+    }
+
+
+
+    private static List<AutomationElement> FindSearchResultListItems(
+
+        AutomationElement root,
+
+        Rect windowRect,
+
+        double minScreenY)
+
+    {
+
+        var maxLeftPanelX = windowRect.X + windowRect.Width * 0.42;
+
+        var items = new List<AutomationElement>();
+
+        var queue = new Queue<(AutomationElement Element, int Depth)>();
+
+        queue.Enqueue((root, 0));
+
+
+
+        while (queue.Count > 0)
+
+        {
+
+            var (element, depth) = queue.Dequeue();
+
+            if (depth > 24)
+
+                continue;
+
+
+
+            if (SafeControlType(element) == ControlType.ListItem)
+
+            {
+
+                var rect = SafeRect(element);
+
+                if (rect.Width >= 100 &&
+
+                    rect.X <= maxLeftPanelX &&
+
+                    IsSearchResultRowShape(rect, minScreenY))
+
+                {
+
+                    items.Add(element);
+
+                }
+
+            }
+
+
+
+            AutomationElementCollection? children = null;
+
+            try { children = element.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition); }
+
+            catch { continue; }
+
+
+
+            if (children is null)
+
+                continue;
+
+
+
+            foreach (AutomationElement child in children)
+
+                queue.Enqueue((child, depth + 1));
+
+        }
+
+
+
+        return items
+
+            .GroupBy(i => SafeRect(i).Y, (y, g) => g.OrderByDescending(e => SafeRect(e).Height).First())
+
+            .OrderBy(i => SafeRect(i).Y)
+
+            .ToList();
+
+    }
+
+
+
+    private static bool IsSearchResultRowShape(Rect rect, double minScreenY) =>
+
+        rect.Y + 2 >= minScreenY &&
+
+        rect.Height is >= 44 and <= 100 &&
+
+        rect.Width >= 100;
+
+
+
+    private static (int X, int Y) GetSearchResultClickPoint(Rect rect)
+
+    {
+
+        var x = (int)Math.Round(rect.X + Math.Min(72, Math.Max(36, rect.Width * 0.18)));
+
+        var y = (int)Math.Round(rect.Y + rect.Height / 2.0);
+
+        return (x, y);
+
+    }
+
+
+
+    private static bool TryActivateListItem(AutomationElement item)
+
+    {
+
+        try
+
+        {
+
+            if (item.TryGetCurrentPattern(InvokePattern.Pattern, out var invokePattern) &&
+
+                invokePattern is InvokePattern invoke)
+
+            {
+
+                invoke.Invoke();
+
+                return true;
+
+            }
+
+
+
+            if (item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selectPattern) &&
+
+                selectPattern is SelectionItemPattern selection)
+
+            {
+
+                selection.Select();
+
+                return true;
+
+            }
+
+        }
+
+        catch { /* WebView may reject patterns */ }
+
+
+
+        return false;
+
+    }
+
+    /// <summary>UIA invoke/select on a visible sidebar row — more reliable than coordinate clicks on WebView2.</summary>
+    internal static bool TryActivateChatRowByName(long windowHandle, string expectedChatName)
+    {
+        if (windowHandle <= 0 || string.IsNullOrWhiteSpace(expectedChatName))
+            return false;
+
+        try
+        {
+            var root = AutomationElement.FromHandle(new IntPtr(windowHandle));
+            if (root is null)
+                return false;
+
+            var windowRect = SafeRect(root);
+            if (windowRect.Width <= 0 || windowRect.Height <= 0)
+                return false;
+
+            foreach (var item in FindChatListItems(root, windowRect))
+            {
+                var parsed = TryParseListItem(item, windowRect, requireUnreadBadge: false);
+                if (parsed is null || IsSearchUiNoise(parsed.ChatName))
+                    continue;
+
+                if (!WhatsAppUnreadChatListParser.NamesMatch(expectedChatName, parsed.ChatName) &&
+                    !WhatsAppChatNameRules.ChatNamesMatch(expectedChatName, parsed.ChatName))
+                {
+                    continue;
+                }
+
+                if (TryActivateListItem(item))
+                    return true;
+            }
+        }
+        catch
+        {
+            /* WebView may reject patterns */
+        }
+
+        return false;
+    }
+
+
+
+    private static bool IsSearchUiNoise(string? name)
+
+    {
+
+        if (string.IsNullOrWhiteSpace(name))
+
+            return true;
+
+
+
+        var trimmed = name.Trim();
+
+        if (trimmed.Length is 0 or 1)
+
+            return true;
+
+
+
+        if (trimmed.Equals("Chats", StringComparison.OrdinalIgnoreCase) ||
+
+            trimmed.Equals("Messages", StringComparison.OrdinalIgnoreCase) ||
+
+            trimmed.Equals("All", StringComparison.OrdinalIgnoreCase) ||
+
+            trimmed.Equals("Favourites", StringComparison.OrdinalIgnoreCase) ||
+
+            trimmed.Equals("Favorites", StringComparison.OrdinalIgnoreCase) ||
+
+            trimmed.Equals("Groups", StringComparison.OrdinalIgnoreCase) ||
+
+            trimmed.Equals("Search", StringComparison.OrdinalIgnoreCase) ||
+
+            trimmed.Equals("Unread", StringComparison.OrdinalIgnoreCase))
+
+        {
+
+            return true;
+
+        }
+
+
+
+        return trimmed.StartsWith("Groups ", StringComparison.OrdinalIgnoreCase);
+
+    }
+
+
+
+    private static bool NamesMatchSearchResult(string expected, string candidate) =>
+
+        WhatsAppUnreadChatListParser.NamesMatch(expected, candidate) ||
+
+        WhatsAppChatNameRules.ChatNamesMatch(expected, candidate);
 
 
 

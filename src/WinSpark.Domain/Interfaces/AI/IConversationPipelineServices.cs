@@ -39,6 +39,7 @@ public interface IWhatsAppSendService
     Task<WhatsAppPipelineSendResult> SendReplyAsync(WhatsAppConversationSession session, string text, CancellationToken cancellationToken = default);
     Task<WhatsAppSendPipelineResult> InsertDraftWithTraceAsync(WhatsAppConversationSession session, string text, CancellationToken cancellationToken = default);
     Task<WhatsAppSendPipelineResult> SendWithTraceAsync(WhatsAppConversationSession session, string text, CancellationToken cancellationToken = default);
+    Task<WhatsAppSendPipelineResult> SendForFetchRelayAsync(WhatsAppConversationSession session, string text, CancellationToken cancellationToken = default);
 }
 
 public interface IWhatsAppSendValidationService

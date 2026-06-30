@@ -30,6 +30,9 @@ public partial class MainViewModel
 
     private async Task RunPassiveMonitorTickAsync()
     {
+        if (IsWhatsAppFetchRelayEnabled)
+            return;
+
         if (DateTime.UtcNow - _lastPassiveMonitorUtc < TimeSpan.FromSeconds(25))
             return;
 
@@ -65,13 +68,16 @@ public partial class MainViewModel
             chatId.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase))
             return;
 
+        if (IsChatAwaitingSenderReply(chatId))
+            return;
+
         if (DateTime.UtcNow - _lastAutoCaptureUtc < AutoCaptureCooldown &&
             string.Equals(_lastAutoCaptureChatId, chatId, StringComparison.OrdinalIgnoreCase))
             return;
 
         try
         {
-            await AnalyzeWhatsAppConversationCoreAsync(chatId);
+            await AnalyzeWhatsAppConversationCoreAsync(chatId, respectAwaitingSender: true);
             _lastAutoCaptureUtc = DateTime.UtcNow;
             _lastAutoCaptureChatId = chatId;
         }

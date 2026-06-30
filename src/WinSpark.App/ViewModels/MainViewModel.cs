@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Toolkit.Uwp.Notifications;
 using WinSpark.AI.Agents.Communication;
+using WinSpark.Domain.Constants;
 using WinSpark.Domain.Enums;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -16,6 +17,7 @@ using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Interfaces.Services;
 using WinSpark.Domain.Models;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.App.ViewModels;
 
@@ -153,6 +155,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IWhatsAppSendValidationService whatsAppSendValidationService,
         IWhatsAppChatSwitcher whatsAppChatSwitcher,
         IWhatsAppSidebarScanner whatsAppSidebarScanner,
+        IWhatsAppFetchRelayService whatsAppFetchRelayService,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -189,6 +192,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         InitializePhase9D3(conversationCertificationService);
         InitializePhase9E(whatsAppConversationPipeline, whatsAppConversationSession, whatsAppCaptureValidationService, whatsAppSendValidationService);
         InitializeWhatsAppMonitoring(whatsAppChatSwitcher, whatsAppSidebarScanner);
+        InitializeWhatsAppFetchWebhook(whatsAppFetchRelayService);
         InitializeAppearance(settingsRepository);
         InitializePassiveMonitoring();
 
@@ -261,11 +265,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void UpdateApplications(WindowDiscoverySnapshot snapshot)
     {
         var grouped = snapshot.Windows
-            .GroupBy(w => w.ProcessName, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(ResolveApplicationGroupKey, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
-                var first = g.First();
-                return _presentationMapper.ToGroupViewModel(first.FriendlyName, first.ProcessName, g.ToList());
+                var windows = g.ToList();
+                var first = windows
+                    .OrderByDescending(w => w.IsActive)
+                    .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title))
+                    .First();
+                var isWhatsApp = g.Key.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase);
+                var processName = isWhatsApp ? "WhatsApp" : first.ProcessName;
+                var friendlyName = isWhatsApp ? "WhatsApp" : first.FriendlyName;
+                return _presentationMapper.ToGroupViewModel(friendlyName, processName, windows);
             })
             .OrderBy(g => g.FriendlyName, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -387,6 +398,50 @@ public partial class MainViewModel : ObservableObject, IDisposable
                          ?? SelectedApplicationWindows.FirstOrDefault();
             if (active is not null && !ReferenceEquals(SelectedWindow, active))
                 SelectedWindow = active;
+        }
+
+        _ = RefreshSelectedApplicationImmediateAsync();
+    }
+
+    private async Task RefreshSelectedApplicationImmediateAsync()
+    {
+        var app = SelectedApplication;
+        if (app is null)
+            return;
+
+        try
+        {
+            await RefreshApplicationIntelligenceDebouncedAsync(force: true).ConfigureAwait(false);
+
+            if (IsWhatsAppApplicationGroup(app))
+            {
+                var connector = _connectorRegistry.GetConnector(WinSparkConstants.WhatsAppConnectorId);
+                if (connector is not null)
+                    await connector.GetStateAsync().ConfigureAwait(false);
+
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    var window = SelectedWindow
+                                 ?? SelectedApplicationWindows
+                                     .Where(w => IsWhatsAppObservationTarget(w.ProcessName, w.Title))
+                                     .OrderByDescending(w => w.IsActive)
+                                     .ThenByDescending(w => WhatsAppWindowTitles.ScoreChatWindow(w.Title))
+                                     .FirstOrDefault()
+                                 ?? SelectedApplicationWindows.FirstOrDefault(w => w.IsActive)
+                                 ?? SelectedApplicationWindows.FirstOrDefault();
+                    if (window is not null)
+                        UpdateWhatsAppSelectionState(window.ProcessName, window.Title);
+                });
+
+                await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: false).ConfigureAwait(false);
+            }
+
+            if (SelectedWindow is not null)
+                await AnalyzeSelectedWindowAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[Selection] Failed immediate refresh for {App}", app.FriendlyName);
         }
     }
 
@@ -578,10 +633,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _ = HandleWhatsAppActivityAsync();
     }
 
-    private static bool IsWhatsAppActivityEvent(Domain.Entities.EventEntity evt) =>
-        evt.ProcessName.Contains("whatsapp", StringComparison.OrdinalIgnoreCase) &&
-        (evt.EventType == EventTypeKind.WindowTitleChanged ||
-         evt.EventType == EventTypeKind.WindowActivated);
+    private static bool IsWhatsAppActivityEvent(Domain.Entities.EventEntity evt)
+    {
+        if (evt.EventType != EventTypeKind.WindowTitleChanged &&
+            evt.EventType != EventTypeKind.WindowActivated)
+        {
+            return false;
+        }
+
+        return IsWhatsAppObservationTarget(evt.ProcessName, evt.WindowTitle);
+    }
 
     private async Task HandleWhatsAppActivityAsync()
     {
@@ -601,7 +662,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await EnsureWhatsAppDiscoveryAsync().ConfigureAwait(false);
             await RefreshCommunicationMessagesAsync().ConfigureAwait(false);
 
-            var context = await _communicationManager.ExtractContextForProcessAsync("WhatsApp").ConfigureAwait(false);
+            var whatsAppAgent = _communicationManager.GetAgents()
+                .FirstOrDefault(a => a.AgentId == WhatsAppAgent.Id && a.IsEnabled);
+            var context = whatsAppAgent is not null
+                ? await whatsAppAgent.ExtractConversationContextAsync().ConfigureAwait(false)
+                : await _communicationManager.ExtractContextForProcessAsync("WhatsApp").ConfigureAwait(false);
             if (context is null)
             {
                 await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: false).ConfigureAwait(false);
@@ -610,6 +675,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             var preview = context.Properties.TryGetValue("lastMessagePreview", out var p) ? p : string.Empty;
+            TryClearAwaitingSenderReplyOnNewActivity(context.ConversationTitle, preview, context.UnreadCount);
+
             var shouldNotify = context.UnreadCount > _lastWhatsAppUnreadNotified ||
                                (!string.IsNullOrWhiteSpace(preview) &&
                                 !preview.Equals(_lastWhatsAppMessagePreview, StringComparison.Ordinal));
@@ -640,6 +707,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: false).ConfigureAwait(false);
 
+            await ReconcileAwaitingSenderRepliesAsync().ConfigureAwait(false);
+
             var needsForegroundNames = _cachedWhatsAppUnread is { Chats.Count: 0 } &&
                                        (_cachedWhatsAppUnread.UnreadChatCount > 0 || IsWhatsAppAutoLoopEnabled);
             if (needsForegroundNames &&
@@ -651,8 +720,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             NotifyWhatsAppAutoLoopActivity();
-            if (SelectedAppIsWhatsApp)
+            if (SelectedAppIsWhatsApp &&
+                (!IsChatAwaitingSenderReply(context.ConversationTitle) ||
+                 ChatHasUnreadBadgeSync(context.ConversationTitle)))
+            {
                 await TryAutoCaptureWhatsAppAsync().ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
@@ -672,6 +745,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _appIntelRefreshLock.Dispose();
         StopWhatsAppAutoLoopTimer();
         StopPassiveMonitoringTimer();
+        _whatsAppFetchRelayService.RelayStatusChanged -= OnFetchRelayStatusChanged;
         _whatsAppAutoLoopLock.Dispose();
     }
 }

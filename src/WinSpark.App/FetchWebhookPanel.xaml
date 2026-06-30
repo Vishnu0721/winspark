@@ -1,0 +1,183 @@
+<UserControl x:Class="WinSpark.App.FetchWebhookPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:WinSpark.App.Converters">
+    <UserControl.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4">
+        <StackPanel>
+            <TextBlock Text="Fetch-Webhook Relay"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Margin="0,0,0,4"/>
+            <TextBlock Text="Poll a GET API per WhatsApp group and auto-send when a message is returned. Messages are saved to SQLite immediately — no send button."
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       FontSize="11"
+                       Margin="0,0,0,12"/>
+
+            <CheckBox Content="Enable Fetch-Webhook relay"
+                      IsChecked="{Binding IsWhatsAppFetchRelayEnabled}"
+                      Margin="0,0,0,6"/>
+            <Button Content="Poll now"
+                    Style="{DynamicResource SecondaryButtonStyle}"
+                    Command="{Binding PollFetchWebhookNowCommand}"
+                    HorizontalAlignment="Left"
+                    Margin="0,0,0,8"
+                    Padding="12,6"/>
+            <TextBlock Text="{Binding WhatsAppFetchRelayStatus}"
+                       FontSize="11"
+                       Foreground="{DynamicResource AccentInfoBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,16"/>
+
+            <!-- Section 1: Active bindings -->
+            <TextBlock Text="Active Bindings" FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <ItemsControl ItemsSource="{Binding WhatsAppFetchBindings}" Margin="0,0,0,16">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,8" Padding="12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Ellipse Width="10" Height="10" Margin="0,4,10,0" VerticalAlignment="Top"
+                                         Fill="{Binding StatusIndicator}"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding GroupName}" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding FetchUrl}" FontSize="10"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding ApiKeyStatusLine}" FontSize="10"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                    <TextBlock FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0">
+                                        <Run Text="Inject (POST): "/>
+                                        <Run Text="{Binding LocalInjectUrl}"/>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding StatusLine}" FontSize="10"
+                                               Foreground="{DynamicResource AccentInfoBrush}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                        <TextBlock FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   Text="{Binding LastPolledDisplay, StringFormat=Last poll: {0}}" Margin="0,0,12,0"/>
+                                        <TextBlock FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   Text="{Binding LastSentDisplay, StringFormat=Last sent: {0}}" Margin="0,0,12,0"/>
+                                        <TextBlock FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   Text="{Binding TotalSent, StringFormat=Total sent: {0}}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <WrapPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <Button Content="Pause" Padding="8,4" Margin="0,0,4,0" FontSize="10"
+                                            Command="{Binding DataContext.PauseFetchBindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Visibility="{Binding IsEnabled, Converter={StaticResource BoolToVisibility}}"/>
+                                    <Button Content="Resume" Padding="8,4" Margin="0,0,4,0" FontSize="10"
+                                            Command="{Binding DataContext.ResumeFetchBindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Visibility="{Binding IsEnabled, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
+                                    <Button Content="Poll now" Padding="8,4" Margin="0,0,4,0" FontSize="10"
+                                            Command="{Binding DataContext.PollFetchBindingNowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            IsEnabled="{Binding IsEnabled}"/>
+                                    <Button Content="Edit" Padding="8,4" Margin="0,0,4,0" FontSize="10"
+                                            Command="{Binding DataContext.EditFetchBindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"/>
+                                    <Button Content="Delete" Padding="8,4" FontSize="10"
+                                            Command="{Binding DataContext.DeleteFetchBindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"/>
+                                </WrapPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Section 2: Add / edit form -->
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16" Padding="12"
+                    Visibility="{Binding ShowFetchBindingForm, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="Add / Edit Binding" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <TextBlock Text="WhatsApp group name (exact)" FontSize="10"
+                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding NewFetchGroupName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                    <TextBlock Text="Poll URL (GET only — WinSpark reads this)" FontSize="10"
+                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <TextBlock Text="Example: http://localhost:5001/webhook/Infosys" FontSize="10"
+                               Foreground="{DynamicResource AccentInfoBrush}" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding NewFetchUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                    <TextBlock Text="API key (Bearer — for real GET webhooks only; leave blank to keep existing)" FontSize="10"
+                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding NewFetchApiKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                    <TextBlock Text="Poll interval (seconds)" FontSize="10"
+                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding NewFetchPollIntervalSeconds, UpdateSourceTrigger=PropertyChanged}" Width="80" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                    <WrapPanel>
+                        <Button Content="Save" Style="{DynamicResource PrimaryButtonStyle}"
+                                Command="{Binding SaveFetchBindingFormCommand}" Margin="0,0,8,0" Padding="12,6"/>
+                        <Button Content="Cancel" Style="{DynamicResource SecondaryButtonStyle}"
+                                Command="{Binding CancelFetchBindingFormCommand}" Padding="12,6"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+            <WrapPanel Margin="0,0,0,16">
+                <Button Content="Add new binding" Style="{DynamicResource SecondaryButtonStyle}"
+                        Command="{Binding ShowAddFetchBindingFormCommand}"
+                        Margin="0,0,8,0" Padding="12,6"
+                        Visibility="{Binding ShowFetchBindingForm, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
+                <Button Content="Export bindings…" Style="{DynamicResource SecondaryButtonStyle}"
+                        Command="{Binding ExportFetchBindingsCommand}" Margin="0,0,8,0" Padding="12,6"/>
+                <Button Content="Import bindings…" Style="{DynamicResource SecondaryButtonStyle}"
+                        Command="{Binding ImportFetchBindingsCommand}" Padding="12,6"/>
+            </WrapPanel>
+
+            <!-- Section 3: Local mock API -->
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16" Padding="12">
+                <StackPanel>
+                    <TextBlock Text="Local Mock API (built-in — starts when WinSpark opens)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <TextBlock Text="{Binding LocalMockApiStatusText}"
+                               FontSize="10" Foreground="{DynamicResource AccentInfoBrush}"
+                               TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <TextBlock Text="{Binding LocalMockApiHelpText}"
+                               FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" FontFamily="Consolas" Margin="0,0,0,8"/>
+                    <TextBlock Text="Quick inject (UI — same as POST to inject URL)" FontWeight="SemiBold" FontSize="11" Margin="0,0,0,4"/>
+                    <TextBlock Text="One message per line queues multiple messages for continuous polling."
+                               FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <TextBlock Text="Group" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox ItemsSource="{Binding WhatsAppFetchBindings}"
+                              DisplayMemberPath="GroupName"
+                              SelectedValuePath="GroupName"
+                              Text="{Binding FetchTestGroupName, UpdateSourceTrigger=PropertyChanged}"
+                              IsEditable="True"
+                              Margin="0,0,0,8"/>
+                    <TextBlock Text="Test message" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding FetchTestMessageText, UpdateSourceTrigger=PropertyChanged}"
+                             Height="48" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,8"/>
+                    <Button Content="Inject test message" Style="{DynamicResource PrimaryButtonStyle}"
+                            Command="{Binding InjectFetchTestMessageCommand}"
+                            HorizontalAlignment="Left" Padding="12,6"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Section 4: Message log -->
+            <TextBlock Text="Message Log (last 50)" FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <DataGrid ItemsSource="{Binding FetchWebhookMessages}"
+                      AutoGenerateColumns="False"
+                      MaxHeight="240"
+                      IsReadOnly="True"
+                      HeadersVisibility="Column">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Received" Binding="{Binding ReceivedUtc, StringFormat=HH:mm:ss}" Width="70"/>
+                    <DataGridTextColumn Header="Group" Binding="{Binding GroupName}" Width="100"/>
+                    <DataGridTextColumn Header="Message" Binding="{Binding MessagePreview}" Width="*"/>
+                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="70"/>
+                    <DataGridTextColumn Header="Attempts" Binding="{Binding AttemptCount}" Width="60"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -16,6 +16,7 @@ using WinSpark.Infrastructure.EventBus;
 using WinSpark.Infrastructure.Hosting;
 using WinSpark.Infrastructure.Repositories;
 using WinSpark.Infrastructure.Services;
+using WinSpark.Infrastructure.Services.WhatsApp;
 using WinSpark.AI.DependencyInjection;
 
 namespace WinSpark.Infrastructure.DependencyInjection;
@@ -122,6 +123,21 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IWhatsAppSendService, Services.WhatsApp.WhatsAppSendService>();
         services.TryAddSingleton<IWhatsAppConversationPipelineService, Services.WhatsApp.WhatsAppConversationPipelineService>();
 
+        services.TryAddSingleton<IWhatsAppFetchRelayRepository, WhatsAppFetchRelayRepository>();
+        services.TryAddSingleton<FetchWebhookResponseParser>();
+        services.AddHttpClient("FetchWebhook", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("WinSpark-FetchWebhook/1.0");
+        });
+        services.TryAddSingleton<IWhatsAppFetchApiClient, WhatsAppFetchApiClient>();
+        services.TryAddSingleton<WhatsAppFetchApiClient>();
+        services.TryAddSingleton<WhatsAppFetchLocalMockServer>();
+        services.TryAddSingleton<IWhatsAppGroupSender, WhatsAppGroupSender>();
+        services.TryAddSingleton<WhatsAppGroupSender>();
+        services.TryAddSingleton<FetchWebhookBindingScheduler>();
+        services.TryAddSingleton<IWhatsAppFetchRelayService, WhatsAppFetchRelayService>();
+
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationConnector, WhatsAppConnector>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationConnector, OutlookConnector>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationConnector, BrowserConnector>());
@@ -180,6 +196,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<EngineHostedService>();
         services.AddHostedService<AutomationHostedService>();
         services.AddHostedService<RetentionHostedService>();
+        services.AddHostedService<WhatsAppFetchRelayHostedService>();
 
         return services;
     }

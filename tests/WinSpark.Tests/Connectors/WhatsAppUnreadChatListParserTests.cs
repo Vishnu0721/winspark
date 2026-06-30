@@ -97,18 +97,26 @@ public sealed class WhatsAppUnreadChatListParserTests
     }
 
     [Fact]
-    public void ParseFullWindow_WithoutGreenBadges_DoesNotListOcrSidebarRows()
+    public void ParseFullWindow_WithoutGreenBadges_ParsesMultiLineOcrRows()
     {
         const int width = 1000;
         const int height = 800;
         var lines = new List<RecognizedTextLine>
         {
             Line("Chats", 20, 90, 40, 18),
-            Line("1", 20, 78, 14, 14),
-            Line("Verse 1", 80, 150, 120, 20),
-            Line("1", 180, 152, 14, 14),
-            Line("4-1 CSE-A", 80, 220, 140, 20),
-            Line("1", 180, 222, 14, 14)
+            Line("7", 20, 78, 14, 14),
+            Line("Pravallika", 80, 100, 140, 20),
+            Line("7:38 am", 180, 115, 60, 18),
+            Line("Sh nak bayam ve...", 80, 130, 200, 18),
+            Line("1", 200, 145, 14, 14),
+            Line("KTC JOBS ...", 80, 180, 150, 20),
+            Line("7:38 am", 180, 195, 60, 18),
+            Line("~kishoreraja691: [", 80, 210, 200, 18),
+            Line("5", 200, 225, 14, 14),
+            Line("Meta AI", 80, 260, 120, 20),
+            Line("7:33 am", 180, 275, 60, 18),
+            Line("hii", 80, 290, 80, 18),
+            Line("1", 200, 305, 14, 14)
         };
 
         var ocr = new OcrExtractionResult
@@ -118,10 +126,101 @@ public sealed class WhatsAppUnreadChatListParserTests
             Lines = lines
         };
 
-        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, visualBadges: null, navBadgeHint: 1);
+        var summary = WhatsAppUnreadChatListParser.ParseFullWindow(ocr, width, height, visualBadges: null, navBadgeHint: 7);
 
-        Assert.Empty(summary.Chats);
-        Assert.Equal(1, summary.UnreadChatCount);
+        Assert.Equal(7, summary.UnreadChatCount);
+        Assert.True(summary.Chats.Count >= 2);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Pravallika", StringComparison.OrdinalIgnoreCase) && c.UnreadCount == 1);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("KTC", StringComparison.OrdinalIgnoreCase) && c.UnreadCount == 5);
+        Assert.Contains(summary.Chats, c => c.ChatName.Contains("Meta AI", StringComparison.OrdinalIgnoreCase) && c.UnreadCount == 1);
+    }
+
+    [Fact]
+    public void ParseUnreadChats_ParsesChatsFromMultiLineOcrOutput()
+    {
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Pravallika", 80, 100, 140, 20),
+            Line("7:38 am", 180, 115, 60, 18),
+            Line("Sh nak bayam ve...", 80, 130, 200, 18),
+            Line("1", 200, 145, 14, 14),
+            Line("KTC JOBS ...", 80, 180, 150, 20),
+            Line("7:38 am", 180, 195, 60, 18),
+            Line("~kishoreraja691: [", 80, 210, 200, 18),
+            Line("5", 200, 225, 14, 14)
+        };
+
+        var result = WhatsAppUnreadChatListParser.ParseUnreadChats(lines, expectedTotal: 6, windowWidth: 1000, windowHeight: 800);
+
+        Assert.Equal(2, result.Count);
+        Assert.Contains(result, c => c.Name == "Pravallika" && c.Count == 1);
+        Assert.Contains(result, c => c.Name.Contains("KTC JOBS", StringComparison.OrdinalIgnoreCase) && c.Count == 5);
+    }
+
+    [Fact]
+    public void ParseUnreadChats_SkipsChatsWithNoUnreadBadge()
+    {
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Novus Tec...", 80, 100, 140, 20),
+            Line("6:42 am", 180, 115, 60, 18),
+            Line("You: Ok sir", 80, 130, 200, 18)
+        };
+
+        var result = WhatsAppUnreadChatListParser.ParseUnreadChats(lines, expectedTotal: 0);
+
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public void ParseUnreadChats_HandlesTimestampVariants()
+    {
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Infosys", 80, 100, 120, 20),
+            Line("Yesterday", 180, 115, 80, 18),
+            Line("You reacted", 80, 130, 120, 18),
+            Line("2", 200, 145, 14, 14)
+        };
+
+        var result = WhatsAppUnreadChatListParser.ParseUnreadChats(lines, expectedTotal: 2);
+
+        Assert.Single(result);
+        Assert.Equal("Infosys", result[0].Name);
+        Assert.Equal(2, result[0].Count);
+    }
+
+    [Fact]
+    public void ParseUnreadChats_SingleDigitAloneIsCount()
+    {
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Pravallika", 80, 100, 140, 20),
+            Line("1", 200, 130, 14, 14)
+        };
+
+        var result = WhatsAppUnreadChatListParser.ParseUnreadChats(lines, expectedTotal: 1);
+
+        Assert.Single(result);
+        Assert.Equal(1, result[0].Count);
+    }
+
+    [Fact]
+    public void ParseUnreadChats_NameIsNeverATimestamp()
+    {
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("7:38 am", 180, 100, 60, 18),
+            Line("Pravallika", 80, 115, 140, 20),
+            Line("preview text", 80, 130, 200, 18),
+            Line("3", 200, 145, 14, 14)
+        };
+
+        var result = WhatsAppUnreadChatListParser.ParseUnreadChats(lines, expectedTotal: 3);
+
+        Assert.Single(result);
+        Assert.Equal("Pravallika", result[0].Name);
+        Assert.DoesNotContain(result, c => c.Name.Contains("7:38", StringComparison.Ordinal));
     }
 
     [Fact]

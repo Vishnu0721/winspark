@@ -37,6 +37,19 @@ public sealed class WhatsAppChatSwitchOptions
     public int TrustedClickScreenX { get; init; }
     public int TrustedClickScreenY { get; init; }
     public bool StrictUnreadOnly { get; init; }
+    public bool RequireVerifiedChatOpen { get; init; }
+    /// <summary>When true, search fallback is skipped unless the group was found via sidebar OCR.</summary>
+    public bool RequireSidebarOcrMatch { get; init; }
+    /// <summary>When true, never open WhatsApp search — sidebar OCR / trusted coords only.</summary>
+    public bool SkipSearchFallback { get; init; }
+    /// <summary>When true with trusted coords, do not scan sidebar or prefer unread rows after the trusted click.</summary>
+    public bool SkipSidebarScanFallback { get; init; }
+    /// <summary>Skip sidebar OCR/unread scans and open the chat via WhatsApp search only.</summary>
+    public bool SearchFallbackOnly { get; init; }
+    /// <summary>Fetch-Webhook: do not restore previous foreground after switch (send keeps WhatsApp focused).</summary>
+    public bool SuppressForegroundRestore { get; init; }
+    /// <summary>Fetch-Webhook: header crop verify only — no scroll or full-window OCR during switch.</summary>
+    public bool MinimalVerification { get; init; }
 
     public bool HasTrustedClickCoords => TrustedClickScreenX > 0 && TrustedClickScreenY > 0;
 }
