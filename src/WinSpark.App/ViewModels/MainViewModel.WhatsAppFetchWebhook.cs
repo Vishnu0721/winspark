@@ -16,6 +16,8 @@ public partial class MainViewModel
     private IWhatsAppFetchRelayService _whatsAppFetchRelayService = null!;
     private WhatsAppFetchBindingViewModel? _selectedFetchBinding;
     private bool _isHydratingFetchRelay;
+    private bool _suppressRelayToggle;
+    private bool _suppressBindingFormSync;
     private CancellationTokenSource? _fetchRefreshDebounce;
 
     [ObservableProperty] private bool _isWhatsAppFetchRelayEnabled;
@@ -40,13 +42,24 @@ public partial class MainViewModel
         get => _selectedFetchBinding;
         set
         {
-            if (SetProperty(ref _selectedFetchBinding, value) && value is not null)
+            if (!SetProperty(ref _selectedFetchBinding, value))
+                return;
+
+            if (value is null || _suppressBindingFormSync || _isHydratingFetchRelay)
+                return;
+
+            var formGroup = NewFetchGroupName.Trim();
+            if (!string.IsNullOrWhiteSpace(formGroup) &&
+                !formGroup.Equals(value.GroupName, StringComparison.OrdinalIgnoreCase))
             {
-                NewFetchGroupName = value.GroupName;
-                NewFetchUrl = value.FetchUrl;
-                NewFetchPollIntervalSeconds = value.PollIntervalSeconds;
-                NewFetchApiKey = string.Empty;
+                return;
             }
+
+            NewFetchGroupName = value.GroupName;
+            NewFetchUrl = value.FetchUrl;
+            NewFetchPollIntervalSeconds = value.PollIntervalSeconds;
+            NewFetchApiKey = string.Empty;
+            FetchTestGroupName = value.GroupName;
         }
     }
 
@@ -79,31 +92,36 @@ public partial class MainViewModel
     partial void OnIsWhatsAppFetchRelayEnabledChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowWhatsAppManualUnreadPanel));
-        if (_isHydratingFetchRelay)
+        if (_isHydratingFetchRelay || _suppressRelayToggle)
             return;
+
+        if (value && (IsChatBindingVerified != true || IsWebhookVerified != true))
+        {
+            _suppressRelayToggle = true;
+            IsWhatsAppFetchRelayEnabled = false;
+            _suppressRelayToggle = false;
+            WhatsAppFetchRelayStatus =
+                "Verify chat binding ✓ and webhook URL ✓ before enabling monitoring.";
+            return;
+        }
 
         _ = ApplyFetchRelayEnabledAsync(value);
     }
 
-    partial void OnNewFetchGroupNameChanged(string value)
-    {
-        var looksLikeLocal =
-            string.IsNullOrWhiteSpace(NewFetchUrl) ||
-            NewFetchUrl.Contains("localhost:5001", StringComparison.OrdinalIgnoreCase) ||
-            NewFetchUrl.Contains("127.0.0.1:5001", StringComparison.OrdinalIgnoreCase) ||
-            NewFetchUrl.Contains("/api/inject", StringComparison.OrdinalIgnoreCase) ||
-            NewFetchUrl.StartsWith("POST ", StringComparison.OrdinalIgnoreCase);
-
-        if (looksLikeLocal && !string.IsNullOrWhiteSpace(value))
-            NewFetchUrl = FetchWebhookDefaults.MockUrlForGroup(value);
-    }
-
     private async Task LoadFetchWebhookStateAsync()
     {
+        var wasEnabled = false;
         try
         {
             _isHydratingFetchRelay = true;
-            IsWhatsAppFetchRelayEnabled = await _whatsAppFetchRelayService.GetRelayEnabledAsync().ConfigureAwait(false);
+            wasEnabled = await _whatsAppFetchRelayService.GetRelayEnabledAsync().ConfigureAwait(false);
+            if (wasEnabled)
+                await _whatsAppFetchRelayService.SetRelayEnabledAsync(false).ConfigureAwait(false);
+
+            _suppressRelayToggle = true;
+            IsWhatsAppFetchRelayEnabled = false;
+            _suppressRelayToggle = false;
+
             await ReloadFetchBindingsAsync().ConfigureAwait(false);
             await ReloadFetchMessageLogAsync().ConfigureAwait(false);
             await _dispatcher.InvokeAsync(RefreshFetchRelayStatusAsync);
@@ -115,6 +133,25 @@ public partial class MainViewModel
         finally
         {
             _isHydratingFetchRelay = false;
+            await _dispatcher.InvokeAsync(async () =>
+            {
+                try
+                {
+                    if (wasEnabled)
+                    {
+                        WhatsAppFetchRelayStatus =
+                            "Previous session had monitoring on — verify chat ✓ and webhook ✓, then click Start monitoring.";
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(NewFetchUrl))
+                        await VerifyWebhookBindingAsync();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Post-load webhook verification failed");
+                    WebhookVerifyDetail = $"Auto-verify failed: {ex.Message}";
+                }
+            });
         }
     }
 
@@ -126,6 +163,15 @@ public partial class MainViewModel
             {
                 IsWhatsAppAutoLoopEnabled = false;
                 WhatsAppAutoLoopStatus = "Auto queue paused — Fetch-Webhook relay is active.";
+            }
+
+            if (enabled &&
+                IsChatBindingVerified == true &&
+                IsWebhookVerified == true &&
+                !string.IsNullOrWhiteSpace(NewFetchGroupName) &&
+                !string.IsNullOrWhiteSpace(NewFetchUrl))
+            {
+                await SaveWebhookBindingCoreAsync().ConfigureAwait(false);
             }
 
             await _whatsAppFetchRelayService.SetRelayEnabledAsync(enabled).ConfigureAwait(false);
@@ -142,6 +188,7 @@ public partial class MainViewModel
     private async Task ReloadFetchBindingsAsync()
     {
         var selectedId = SelectedFetchBinding?.BindingId;
+        var formGroup = NewFetchGroupName.Trim();
         var bindings = await _whatsAppFetchRelayService.GetBindingsAsync().ConfigureAwait(false);
         await _dispatcher.InvokeAsync(() =>
         {
@@ -149,11 +196,26 @@ public partial class MainViewModel
             foreach (var binding in bindings)
                 WhatsAppFetchBindings.Add(ToViewModel(binding));
 
-            SelectedFetchBinding = WhatsAppFetchBindings.FirstOrDefault(b => b.BindingId == selectedId)
-                                   ?? WhatsAppFetchBindings.FirstOrDefault();
+            WhatsAppFetchBindingViewModel? match = null;
+            if (!string.IsNullOrWhiteSpace(formGroup))
+            {
+                match = WhatsAppFetchBindings.FirstOrDefault(b =>
+                    b.GroupName.Equals(formGroup, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                match = WhatsAppFetchBindings.FirstOrDefault(b => b.BindingId == selectedId)
+                        ?? WhatsAppFetchBindings.FirstOrDefault();
+            }
 
-            if (string.IsNullOrWhiteSpace(FetchTestGroupName))
-                FetchTestGroupName = WhatsAppFetchBindings.FirstOrDefault()?.GroupName ?? string.Empty;
+            _suppressBindingFormSync = true;
+            SelectedFetchBinding = match;
+            _suppressBindingFormSync = false;
+
+            if (!string.IsNullOrWhiteSpace(formGroup))
+                FetchTestGroupName = formGroup;
+            else if (string.IsNullOrWhiteSpace(FetchTestGroupName))
+                FetchTestGroupName = match?.GroupName ?? string.Empty;
         });
     }
 
@@ -261,11 +323,16 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task SaveFetchBindingFormAsync()
     {
+        await SaveWebhookBindingCoreAsync().ConfigureAwait(false);
+    }
+
+    private async Task<bool> SaveWebhookBindingCoreAsync(bool triggerPollIfRelayOn = true)
+    {
         if (string.IsNullOrWhiteSpace(NewFetchGroupName) || string.IsNullOrWhiteSpace(NewFetchUrl))
         {
             await _dispatcher.InvokeAsync(() =>
                 WhatsAppFetchRelayStatus = "Enter group name and API URL before saving.");
-            return;
+            return false;
         }
 
         try
@@ -275,26 +342,51 @@ public partial class MainViewModel
             if (!FetchWebhookUrlNormalizer.TryValidatePollUrl(pollUrl, out var urlError))
             {
                 await _dispatcher.InvokeAsync(() => WhatsAppFetchRelayStatus = urlError);
-                return;
+                return false;
             }
 
             var apiKey = NewFetchApiKey.Trim();
             if (string.IsNullOrEmpty(apiKey))
-                apiKey = SelectedFetchBinding?.ApiKey.Trim() ?? string.Empty;
+            {
+                var existingByGroup = WhatsAppFetchBindings.FirstOrDefault(b =>
+                    b.GroupName.Equals(groupName, StringComparison.OrdinalIgnoreCase));
+                if (existingByGroup is not null)
+                    apiKey = existingByGroup.ApiKey.Trim();
+                else if (SelectedFetchBinding?.GroupName.Equals(groupName, StringComparison.OrdinalIgnoreCase) == true)
+                    apiKey = SelectedFetchBinding.ApiKey.Trim();
+            }
+
+            var bindingId = WhatsAppFetchBindings
+                .FirstOrDefault(b => b.GroupName.Equals(groupName, StringComparison.OrdinalIgnoreCase))
+                ?.BindingId;
+            if (string.IsNullOrEmpty(bindingId) &&
+                SelectedFetchBinding?.GroupName.Equals(groupName, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                bindingId = SelectedFetchBinding.BindingId;
+            }
 
             var entity = new WhatsAppFetchBindingEntity
             {
-                BindingId = SelectedFetchBinding?.BindingId ?? Guid.NewGuid().ToString("N"),
+                BindingId = bindingId ?? Guid.NewGuid().ToString("N"),
                 GroupName = groupName,
                 FetchUrl = pollUrl,
                 ApiKey = apiKey,
                 PollIntervalSeconds = NewFetchPollIntervalSeconds > 0
-                    ? Math.Max(15, NewFetchPollIntervalSeconds)
+                    ? Math.Max(FetchWebhookDefaults.MinPollIntervalSeconds, NewFetchPollIntervalSeconds)
                     : FetchWebhookDefaults.DefaultPollIntervalSeconds,
                 IsEnabled = true
             };
 
             await _whatsAppFetchRelayService.SaveBindingAsync(entity).ConfigureAwait(false);
+
+            var allBindings = await _whatsAppFetchRelayService.GetBindingsAsync().ConfigureAwait(false);
+            foreach (var other in allBindings.Where(b =>
+                         b.IsEnabled &&
+                         !b.BindingId.Equals(entity.BindingId, StringComparison.Ordinal)))
+            {
+                await _whatsAppFetchRelayService.PauseBindingAsync(other.BindingId).ConfigureAwait(false);
+            }
+
             await _dispatcher.InvokeAsync(() =>
             {
                 FetchTestGroupName = entity.GroupName;
@@ -302,15 +394,17 @@ public partial class MainViewModel
                 ShowFetchBindingForm = false;
             });
             await ReloadFetchBindingsAsync().ConfigureAwait(false);
-            if (IsWhatsAppFetchRelayEnabled)
+            if (triggerPollIfRelayOn && IsWhatsAppFetchRelayEnabled)
                 await _whatsAppFetchRelayService.PollBindingNowAsync(entity.BindingId).ConfigureAwait(false);
 
             await _dispatcher.InvokeAsync(RefreshFetchRelayStatusAsync);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Save binding failed");
             await _dispatcher.InvokeAsync(() => WhatsAppFetchRelayStatus = $"Save failed: {ex.Message}");
+            return false;
         }
     }
 
@@ -448,26 +542,39 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task InjectFetchTestMessageAsync()
     {
-        if (string.IsNullOrWhiteSpace(FetchTestGroupName) || string.IsNullOrWhiteSpace(FetchTestMessageText))
-            return;
+        var groupName = NewFetchGroupName.Trim();
+        if (string.IsNullOrWhiteSpace(groupName))
+            groupName = FetchTestGroupName.Trim();
 
-        await _whatsAppFetchRelayService.InjectTestMessageAsync(FetchTestGroupName, FetchTestMessageText)
-            .ConfigureAwait(false);
-        await _dispatcher.InvokeAsync(() => FetchTestMessageText = string.Empty);
-        if (IsWhatsAppFetchRelayEnabled)
+        if (string.IsNullOrWhiteSpace(groupName) || string.IsNullOrWhiteSpace(FetchTestMessageText))
         {
-            var binding = WhatsAppFetchBindings.FirstOrDefault(b =>
-                b.GroupName.Equals(FetchTestGroupName, StringComparison.OrdinalIgnoreCase));
-            if (binding is { IsEnabled: false })
-            {
-                await _dispatcher.InvokeAsync(() =>
-                    WhatsAppFetchRelayStatus =
-                        $"Queued for {FetchTestGroupName} — resume that binding to send.");
-            }
-            else if (binding?.BindingId is { Length: > 0 } bindingId)
-                await _whatsAppFetchRelayService.PollBindingNowAsync(bindingId).ConfigureAwait(false);
-            else
-                await _whatsAppFetchRelayService.TriggerPollNowAsync().ConfigureAwait(false);
+            await _dispatcher.InvokeAsync(() =>
+                WhatsAppFetchRelayStatus = "Select a chat and enter a test message first.");
+            return;
+        }
+
+        FetchTestGroupName = groupName;
+        var messageText = FetchTestMessageText;
+
+        await _whatsAppFetchRelayService.InjectTestMessageAsync(groupName, messageText)
+            .ConfigureAwait(false);
+        RecordMonitorActivity(groupName, "Test", $"Queued test message ({messageText.Length} chars)");
+
+        await _dispatcher.InvokeAsync(() => FetchTestMessageText = string.Empty);
+
+        if (IsChatBindingVerified == true && IsWebhookVerified == true)
+            await SaveWebhookBindingCoreAsync(triggerPollIfRelayOn: false).ConfigureAwait(false);
+
+        var binding = WhatsAppFetchBindings.FirstOrDefault(b =>
+            b.GroupName.Equals(groupName, StringComparison.OrdinalIgnoreCase));
+        if (binding?.BindingId is { Length: > 0 } bindingId)
+        {
+            RecordMonitorActivity(groupName, "Poll", "Manual poll after test queue");
+            await _whatsAppFetchRelayService.PollBindingNowAsync(bindingId).ConfigureAwait(false);
+        }
+        else if (IsWhatsAppFetchRelayEnabled)
+        {
+            await _whatsAppFetchRelayService.TriggerPollNowAsync().ConfigureAwait(false);
         }
 
         await _dispatcher.InvokeAsync(RefreshFetchRelayStatusAsync);
@@ -478,7 +585,39 @@ public partial class MainViewModel
     {
         try
         {
-            await _whatsAppFetchRelayService.TriggerPollNowAsync().ConfigureAwait(false);
+            if (IsChatBindingVerified != true || IsWebhookVerified != true)
+            {
+                await _dispatcher.InvokeAsync(() =>
+                    WhatsAppFetchRelayStatus = "Verify chat ✓ and webhook ✓ before polling.");
+                return;
+            }
+
+            var groupName = NewFetchGroupName.Trim();
+            if (string.IsNullOrWhiteSpace(groupName) || string.IsNullOrWhiteSpace(NewFetchUrl))
+            {
+                await _dispatcher.InvokeAsync(() =>
+                    WhatsAppFetchRelayStatus = "Enter chat name and webhook URL before polling.");
+                return;
+            }
+
+            if (!await SaveWebhookBindingCoreAsync(triggerPollIfRelayOn: false).ConfigureAwait(false))
+            {
+                RecordMonitorActivity(groupName, "Poll", "Skipped — could not save binding");
+                return;
+            }
+
+            var binding = WhatsAppFetchBindings.FirstOrDefault(b =>
+                b.GroupName.Equals(groupName, StringComparison.OrdinalIgnoreCase));
+            if (binding?.BindingId is not { Length: > 0 } bindingId)
+            {
+                RecordMonitorActivity(groupName, "Poll", "Skipped — no saved binding for this chat");
+                await _dispatcher.InvokeAsync(() =>
+                    WhatsAppFetchRelayStatus = "No binding found — click Start monitoring first.");
+                return;
+            }
+
+            RecordMonitorActivity(groupName, "Poll", "Manual poll started");
+            await _whatsAppFetchRelayService.PollBindingNowAsync(bindingId).ConfigureAwait(false);
             await _dispatcher.InvokeAsync(RefreshFetchRelayStatusAsync);
         }
         catch (Exception ex)

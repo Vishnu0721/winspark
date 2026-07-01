@@ -23,6 +23,16 @@ dotnet build
 dotnet run --project src/WinSpark.App
 ```
 
+### WhatsApp webhook automation (main workflow)
+
+1. Launch winSpark — active windows appear in the left panel.
+2. Select **WhatsApp**.
+3. Click **Refresh chat list**, then pick a chat thread.
+4. Enter a **Webhook URL** (GET) and poll interval (default **3 seconds**).
+5. Click **Save & start automation** — winSpark polls the webhook and sends non-empty responses to the selected chat.
+
+For local testing, expand **Test with local mock API** and queue a message to `http://localhost:5001/webhook/{ChatName}`.
+
 See [docs/QuickStart.md](docs/QuickStart.md) for detailed setup.
 
 ## Solution Structure

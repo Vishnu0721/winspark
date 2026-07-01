@@ -20,10 +20,11 @@ public partial class MainViewModel
         SelectedWindow?.DisplayTitle ?? "Select an active window";
 
     public string ObservationPanelSubtitle =>
-        SelectedWindow is null
-            ? "Choose a window on the left — winSpark follows the foreground app automatically."
-            : $"{SelectedWindow.FriendlyName} · {SelectedWindow.StateDisplay}" +
-              (SelectedWindow.IsActive ? " · foreground" : string.Empty);
+        SelectedAppIsWhatsApp
+            ? "Configure webhook polling and automatic message sending."
+            : SelectedWindow is null
+                ? "Select a window on the left — choose WhatsApp to set up automation."
+                : $"{SelectedWindow.FriendlyName} — webhook automation is available for WhatsApp.";
 
     public bool ShowSelectedWindowActiveIndicator => SelectedWindow?.IsActive == true;
 
@@ -46,6 +47,11 @@ public partial class MainViewModel
 
     internal static bool IsWhatsAppObservationTarget(string? processName, string? windowTitle) =>
         WhatsAppWindowTitles.IsObservationTarget(processName, windowTitle);
+
+    private static bool IsWinSparkOwnWindow(WindowItemViewModel window) =>
+        window.ProcessName.Contains("winSpark", StringComparison.OrdinalIgnoreCase) ||
+        (window.FriendlyName.Contains("winSpark", StringComparison.OrdinalIgnoreCase) &&
+         window.Title.Contains("Automation", StringComparison.OrdinalIgnoreCase));
 
     internal bool IsWhatsAppApplicationGroup(ApplicationGroupViewModel? app = null)
     {
@@ -75,6 +81,7 @@ public partial class MainViewModel
     {
         var incoming = Applications
             .SelectMany(a => a.Windows)
+            .Where(w => !IsWinSparkOwnWindow(w))
             .OrderByDescending(w => w.IsActive)
             .ThenBy(w => w.DisplayLabel, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -152,15 +159,11 @@ public partial class MainViewModel
             return;
 
         UpdateWhatsAppSelectionState(SelectedWindow.ProcessName, SelectedWindow.Title);
-        _ = LoadProfileForSelectedAppAsync();
-        _ = RefreshApplicationIntelligenceDebouncedAsync(force: SelectedAppIsWhatsApp);
-        _ = AnalyzeSelectedWindowAsync();
 
         if (!SelectedAppIsWhatsApp)
             return;
 
         _ = BootstrapWhatsAppCommandPanelAsync();
-        _ = TryAutoCaptureWhatsAppAsync();
     }
 
     private void OnWindowActivatedEvent(Domain.Entities.EventEntity evt)

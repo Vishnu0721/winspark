@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using WinSpark.Domain.Entities;
+using WinSpark.Domain.Models.Connectors;
 
 namespace WinSpark.Infrastructure.Services.WhatsApp;
 
@@ -11,10 +12,15 @@ public sealed class FetchWebhookBindingScheduler : IDisposable
     private readonly ConcurrentDictionary<string, Timer> _timers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _pollLocks = new(StringComparer.Ordinal);
     private bool _relayEnabled;
+    private bool _pollingSuspended;
 
     public event Func<string, CancellationToken, Task>? BindingPollRequested;
 
     public void SetRelayEnabled(bool enabled) => _relayEnabled = enabled;
+
+    public void SetPollingSuspended(bool suspended) => _pollingSuspended = suspended;
+
+    public bool IsPollingSuspended => _pollingSuspended;
 
     public void SyncBindings(IReadOnlyList<WhatsAppFetchBindingEntity> bindings)
     {
@@ -40,7 +46,7 @@ public sealed class FetchWebhookBindingScheduler : IDisposable
 
     public void StartOrUpdate(string bindingId, int pollIntervalSeconds, int initialDelayMs = 0)
     {
-        var intervalMs = (int)TimeSpan.FromSeconds(Math.Max(15, pollIntervalSeconds)).TotalMilliseconds;
+        var intervalMs = (int)TimeSpan.FromSeconds(Math.Max(FetchWebhookDefaults.MinPollIntervalSeconds, pollIntervalSeconds)).TotalMilliseconds;
         var dueMs = Math.Max(0, initialDelayMs);
         _timers.AddOrUpdate(
             bindingId,
@@ -63,6 +69,9 @@ public sealed class FetchWebhookBindingScheduler : IDisposable
 
     private void OnTick(object? state)
     {
+        if (_pollingSuspended)
+            return;
+
         if (state is string bindingId)
             _ = RequestPollAsync(bindingId, CancellationToken.None);
     }

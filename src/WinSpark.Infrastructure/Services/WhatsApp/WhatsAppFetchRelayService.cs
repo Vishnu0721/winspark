@@ -4,6 +4,7 @@ using WinSpark.Domain.Constants;
 using WinSpark.Domain.Entities;
 using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Repositories;
+using WinSpark.Domain.Interfaces.Services;
 using WinSpark.Domain.Models.Connectors;
 using WinSpark.Domain.Utilities;
 using WinSpark.Infrastructure.Repositories;
@@ -26,6 +27,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
     private readonly IWhatsAppGroupSender _groupSender;
     private readonly WhatsAppFetchLocalMockServer _localMock;
     private readonly FetchWebhookBindingScheduler _scheduler;
+    private readonly IWhatsAppMonitorActivityService _monitorActivity;
     private readonly ILogger<WhatsAppFetchRelayService> _logger;
     private bool _relayEnabled;
 
@@ -39,6 +41,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         IWhatsAppGroupSender groupSender,
         WhatsAppFetchLocalMockServer localMock,
         FetchWebhookBindingScheduler scheduler,
+        IWhatsAppMonitorActivityService monitorActivity,
         ILogger<WhatsAppFetchRelayService> logger)
     {
         _repository = repository;
@@ -48,6 +51,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         _groupSender = groupSender;
         _localMock = localMock;
         _scheduler = scheduler;
+        _monitorActivity = monitorActivity;
         _logger = logger;
         _scheduler.BindingPollRequested += OnBindingPollRequestedAsync;
     }
@@ -57,6 +61,16 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
 
     public int GetMockQueuedCount(string groupName) =>
         _localMock.GetQueuedCount(groupName);
+
+    public void SuspendPolling() => _scheduler.SetPollingSuspended(true);
+
+    public void ResumePolling()
+    {
+        _scheduler.SetPollingSuspended(false);
+        if (_relayEnabled)
+            _ = SyncSchedulerAsync();
+    }
+
     public event EventHandler? RelayStatusChanged;
 
     public async Task<bool> GetRelayEnabledAsync(CancellationToken cancellationToken = default)
@@ -85,6 +99,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             enabled ? "true" : "false",
             cancellationToken).ConfigureAwait(false);
         _logger.LogInformation("Fetch-Webhook relay {State}", enabled ? "enabled" : "disabled");
+        _monitorActivity.Record(string.Empty, "Monitor", enabled ? "Automation enabled" : "Automation disabled");
 
         if (enabled)
         {
@@ -133,6 +148,10 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                     resolved.ClickScreenX,
                     resolved.ClickScreenY,
                     resolved.Source);
+                _monitorActivity.Record(
+                    groupName,
+                    "Chat bind",
+                    $"Bound to '{resolved.MatchedChatName}' via {resolved.Source}");
             }
             else
             {
@@ -140,6 +159,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                     "Fetch-Webhook could not bind group '{Group}' to sidebar: {Reason}",
                     resolved.GroupName,
                     resolved.FailureReason);
+                _monitorActivity.Record(groupName, "Chat bind", $"Failed — {resolved.FailureReason}");
             }
         }
         catch (Exception ex)
@@ -197,7 +217,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
     }
 
     public Task PollBindingNowAsync(string bindingId, CancellationToken cancellationToken = default) =>
-        PollBindingAsync(bindingId, cancellationToken);
+        PollBindingAsync(bindingId, cancellationToken, manual: true);
 
     public Task<IReadOnlyList<WhatsAppFetchRelayMessageEntity>> GetRecentMessagesAsync(CancellationToken cancellationToken = default) =>
         _repository.GetRecentMessagesAsync(50, cancellationToken);
@@ -261,9 +281,9 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
     public Task ProcessTickAsync(CancellationToken cancellationToken = default) =>
         ProcessRetriesAsync(cancellationToken);
 
-    public async Task PollBindingAsync(string bindingId, CancellationToken cancellationToken = default)
+    public async Task PollBindingAsync(string bindingId, CancellationToken cancellationToken = default, bool manual = false)
     {
-        if (!_relayEnabled)
+        if (!_relayEnabled && !manual)
             return;
 
         await RelayCycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -355,6 +375,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             await _repository.UpdateBindingStatusAsync(
                 binding.BindingId, "error", now, null, null, fetch.ErrorMessage ?? "Fetch error", cancellationToken)
                 .ConfigureAwait(false);
+            _monitorActivity.Record(binding.GroupName, "Poll", $"Error — {fetch.ErrorMessage}");
             NotifyStatusChanged();
             return;
         }
@@ -370,6 +391,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                 binding.BindingId, "blank", now, null, null, queueHint, cancellationToken).ConfigureAwait(false);
             if (IsLocalhostPollUrl(binding.FetchUrl))
                 LastTickHint = queueHint;
+            _monitorActivity.Record(binding.GroupName, "Poll", "No message (HTTP OK, empty body)");
             NotifyStatusChanged();
             return;
         }
@@ -463,6 +485,10 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             binding.GroupName,
             fetch.ParseStrategy,
             fetch.Message.Length);
+        _monitorActivity.Record(
+            binding.GroupName,
+            "Message",
+            $"Received ({fetch.Message.Length} chars) — sending to WhatsApp");
 
         if (relayGateHeld)
             await SendStoredMessageCoreAsync(binding, stored, cancellationToken).ConfigureAwait(false);
@@ -550,6 +576,13 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                 TimestampUtc = sentUtc
             }, cancellationToken).ConfigureAwait(false);
 
+            _monitorActivity.Record(
+                binding.GroupName,
+                "Send",
+                result.Verified
+                    ? $"Sent and verified in chat"
+                    : $"Sent (unverified) — {result.Status}");
+
             _logger.LogInformation("Fetch-Webhook sent message to {Group}", binding.GroupName);
             NotifyStatusChanged();
             return;
@@ -558,6 +591,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         var reason = result.FailureReason;
         _logger.LogWarning("Fetch-Webhook send failed for {Group} (attempt {Attempt}): {Reason}",
             binding.GroupName, attempt, reason);
+        _monitorActivity.Record(binding.GroupName, "Send", $"Failed (attempt {attempt}) — {reason}");
 
         if (attempt >= FetchWebhookDefaults.MaxSendAttempts)
         {
@@ -731,7 +765,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                 FetchUrl = pollUrl,
                 ApiKey = dto.ApiKey?.Trim() ?? string.Empty,
                 PollIntervalSeconds = dto.PollIntervalSeconds > 0
-                    ? Math.Max(15, dto.PollIntervalSeconds)
+                    ? Math.Max(FetchWebhookDefaults.MinPollIntervalSeconds, dto.PollIntervalSeconds)
                     : FetchWebhookDefaults.DefaultPollIntervalSeconds,
                 IsEnabled = dto.IsEnabled
             }, cancellationToken).ConfigureAwait(false);

@@ -67,6 +67,42 @@ public sealed class WhatsAppFetchApiClient : IWhatsAppFetchApiClient
         }
     }
 
+    public async Task<WebhookProbeResult> ProbeAsync(string fetchUrl, string apiKey, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(fetchUrl))
+            return WebhookProbeResult.Failed(0, "Webhook URL is empty.");
+
+        var pollUrl = fetchUrl.Trim();
+        if (!FetchWebhookUrlNormalizer.TryValidatePollUrl(pollUrl, out var urlError))
+            return WebhookProbeResult.Failed(0, urlError);
+
+        try
+        {
+            var client = _httpClientFactory.CreateClient("FetchWebhook");
+            using var request = new HttpRequestMessage(HttpMethod.Get, pollUrl);
+            if (!string.IsNullOrWhiteSpace(apiKey))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+
+            using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var status = (int)response.StatusCode;
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return WebhookProbeResult.Failed(
+                    status,
+                    $"HTTP {status}: {Truncate(body, 120)}");
+            }
+
+            return WebhookProbeResult.Ok(status, $"HTTP {status} OK");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Fetch-Webhook probe failed for {Url}", fetchUrl);
+            return WebhookProbeResult.Failed(0, ex.Message);
+        }
+    }
+
     internal static WhatsAppFetchApiResult ParseBody(string body) =>
         new FetchWebhookResponseParser().Parse(200, body) switch
         {

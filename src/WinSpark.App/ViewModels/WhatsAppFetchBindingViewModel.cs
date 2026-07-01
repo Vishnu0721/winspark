@@ -9,7 +9,7 @@ public sealed partial class WhatsAppFetchBindingViewModel : ObservableObject
     [ObservableProperty] private string _groupName = string.Empty;
     [ObservableProperty] private string _fetchUrl = string.Empty;
     [ObservableProperty] private string _apiKey = string.Empty;
-    [ObservableProperty] private int _pollIntervalSeconds = 60;
+    [ObservableProperty] private int _pollIntervalSeconds = FetchWebhookDefaults.DefaultPollIntervalSeconds;
     [ObservableProperty] private bool _isEnabled = true;
     [ObservableProperty] private string _statusLine = "Not polled yet";
     [ObservableProperty] private string _statusIndicator = "#9CA3AF";

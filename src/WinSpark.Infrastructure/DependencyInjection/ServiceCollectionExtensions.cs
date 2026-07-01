@@ -132,6 +132,7 @@ public static class ServiceCollectionExtensions
         });
         services.TryAddSingleton<IWhatsAppFetchApiClient, WhatsAppFetchApiClient>();
         services.TryAddSingleton<WhatsAppFetchApiClient>();
+        services.TryAddSingleton<Domain.Interfaces.Services.IWhatsAppMonitorActivityService, WhatsAppMonitorActivityService>();
         services.TryAddSingleton<WhatsAppFetchLocalMockServer>();
         services.TryAddSingleton<IWhatsAppGroupSender, WhatsAppGroupSender>();
         services.TryAddSingleton<WhatsAppGroupSender>();

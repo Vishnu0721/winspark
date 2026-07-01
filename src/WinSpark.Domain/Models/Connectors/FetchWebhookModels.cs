@@ -69,7 +69,8 @@ public sealed class FetchWebhookParseResult
 public static class FetchWebhookDefaults
 {
     public const int MockPort = 5001;
-    public const int DefaultPollIntervalSeconds = 60;
+    public const int MinPollIntervalSeconds = 3;
+    public const int DefaultPollIntervalSeconds = 3;
     public const int MaxSendAttempts = 3;
     public const int RetryDelaySeconds = 30;
 

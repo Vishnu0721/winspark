@@ -5,173 +5,44 @@
              xmlns:converters="clr-namespace:WinSpark.App.Converters"
              Background="{DynamicResource BackgroundBrush}">
     <UserControl.Resources>
-        <converters:NullToVisibilityConverter x:Key="NullToVisibility"/>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
-
-        <DataTemplate x:Key="WindowDetailsTemplate">
-            <Border Style="{DynamicResource CardBorderStyle}">
-                <StackPanel>
-                    <TextBlock Text="WINDOW DETAILS"
-                               FontSize="11"
-                               FontWeight="Bold"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               Margin="0,0,0,8"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="120"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Application" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedWindow.FriendlyName}" FontWeight="SemiBold" Margin="0,3"/>
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Window" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedWindow.DisplayTitle}" TextWrapping="Wrap" Margin="0,3"/>
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Memory / CPU" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
-                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
-                            <TextBlock Text="{Binding SelectedWindow.MemoryDisplay}"/>
-                            <TextBlock Text=" · CPU " Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <TextBlock Text="{Binding SelectedWindow.CpuDisplay}"/>
-                        </StackPanel>
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="State" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedWindow.StateDisplay}" Margin="0,3"/>
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Process ID" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"
-                                   Visibility="{Binding ShowTechnicalProcessDetailsInUi, Converter={StaticResource BoolToVisibility}}"/>
-                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SelectedWindow.ProcessId}" Margin="0,3"
-                                   Visibility="{Binding ShowTechnicalProcessDetailsInUi, Converter={StaticResource BoolToVisibility}}"/>
-                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Handle" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"
-                                   Visibility="{Binding ShowTechnicalProcessDetailsInUi, Converter={StaticResource BoolToVisibility}}"/>
-                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SelectedWindow.Handle}" Margin="0,3"
-                                   Visibility="{Binding ShowTechnicalProcessDetailsInUi, Converter={StaticResource BoolToVisibility}}"/>
-                    </Grid>
-                </StackPanel>
-            </Border>
-        </DataTemplate>
-
-        <DataTemplate x:Key="IntelligenceTemplate">
-            <Border Style="{DynamicResource CardBorderStyle}">
-                <StackPanel>
-                    <TextBlock Text="INTELLIGENCE"
-                               FontSize="11"
-                               FontWeight="Bold"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               Margin="0,0,0,8"/>
-                    <TextBlock Text="{Binding SelectedAppContext}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                    <TextBlock Text="{Binding SelectedAppInsights}"
-                               Foreground="{DynamicResource PrimaryBrush}"
-                               FontWeight="SemiBold"
-                               TextWrapping="Wrap"
-                               Margin="0,0,0,6"/>
-                    <TextBlock Text="{Binding SelectedAppContextDetail}"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               Margin="0,0,0,6"/>
-                    <WrapPanel>
-                        <TextBlock Text="{Binding SelectedAppApplicationType, StringFormat=Type: {0}}"
-                                   FontSize="11"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   Margin="0,0,12,0"/>
-                        <TextBlock Text="{Binding SelectedAppAgentName, StringFormat=Agent: {0}}"
-                                   FontSize="11"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
-                    </WrapPanel>
-                    <TextBlock Text="{Binding IntelligenceStatus}"
-                               FontSize="11"
-                               Foreground="{DynamicResource AccentInfoBrush}"
-                               TextWrapping="Wrap"
-                               Margin="0,8,0,0"/>
-                </StackPanel>
-            </Border>
-        </DataTemplate>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,12,16,8">
-        <StackPanel MaxWidth="920">
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                <TextBlock Text="{Binding SelectedWindowDisplayTitle}"
-                           FontSize="22"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource PrimaryBrush}"/>
-                <Ellipse Width="10" Height="10"
-                         Fill="{DynamicResource SuccessStatusBrush}"
-                         Margin="12,8,0,0"
-                         VerticalAlignment="Top"
-                         Visibility="{Binding ShowSelectedWindowActiveIndicator, Converter={StaticResource BoolToVisibility}}"/>
-            </StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,12">
+        <StackPanel MaxWidth="760">
+            <TextBlock Text="{Binding SelectedWindowDisplayTitle}"
+                       FontSize="22"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource PrimaryBrush}"
+                       Margin="0,0,0,4"/>
             <TextBlock Text="{Binding ObservationPanelSubtitle}"
                        Foreground="{DynamicResource TextSecondaryBrush}"
-                       Margin="0,0,0,10"/>
+                       Margin="0,0,0,16"/>
 
-            <CheckBox Content="Follow active window automatically"
-                      IsChecked="{Binding FollowActiveWindow, Mode=TwoWay}"
-                      Margin="0,0,0,10"/>
+            <local:WhatsAppCommandPanel DataContext="{Binding}"
+                                        Visibility="{Binding SelectedAppIsWhatsApp, Converter={StaticResource BoolToVisibility}}"/>
 
-            <!-- WhatsApp: tabbed layout (Overview + Window details) -->
-            <TabControl Margin="0,0,0,10"
-                        Visibility="{Binding SelectedAppIsWhatsApp, Converter={StaticResource BoolToVisibility}}">
-                <TabItem Header="Overview">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
-                        <StackPanel>
-                            <ContentControl Content="{Binding}"
-                                            ContentTemplate="{StaticResource IntelligenceTemplate}"
-                                            Margin="0,0,0,10"
-                                            Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}"/>
-                            <local:WhatsAppCommandPanel DataContext="{Binding}"/>
-                        </StackPanel>
-                    </ScrollViewer>
-                </TabItem>
-                <TabItem Header="Window details">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
-                        <ContentControl Content="{Binding}"
-                                        ContentTemplate="{StaticResource WindowDetailsTemplate}"
-                                        Visibility="{Binding HasSelectedWindow, Converter={StaticResource BoolToVisibility}}"/>
-                    </ScrollViewer>
-                </TabItem>
-            </TabControl>
-
-            <!-- Other apps: single scrollable stack -->
-            <StackPanel Visibility="{Binding SelectedAppIsWhatsApp, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
-                <ContentControl Content="{Binding}"
-                                ContentTemplate="{StaticResource WindowDetailsTemplate}"
-                                Margin="0,0,0,10"
-                                Visibility="{Binding HasSelectedWindow, Converter={StaticResource BoolToVisibility}}"/>
-
-                <ContentControl Content="{Binding}"
-                                ContentTemplate="{StaticResource IntelligenceTemplate}"
-                                Margin="0,0,0,10"
-                                Visibility="{Binding SelectedApplication, Converter={StaticResource NullToVisibility}}"/>
-
-                <TextBlock Text="Select a window from the left to view OS details and app intelligence."
-                           Foreground="{DynamicResource TextSecondaryBrush}"
-                           TextWrapping="Wrap"
-                           Margin="0,0,0,10"
-                           Visibility="{Binding HasSelectedWindow, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
-            </StackPanel>
-
-            <Button Content="Show advanced platform tabs (diagnostics, connectors, rules…)"
-                    Style="{DynamicResource SecondaryButtonStyle}"
-                    Command="{Binding OpenAdvancedPlatformTabsCommand}"
-                    HorizontalAlignment="Left"
-                    Margin="0,8,0,0"/>
-
-            <Expander Header="Display options" Margin="0,12,0,0">
-                <StackPanel Margin="0,8,0,0">
-                    <CheckBox Content="Show technical process names (handle, PID)"
-                              IsChecked="{Binding ShowTechnicalProcessDetails, Mode=TwoWay}"
-                              Margin="0,0,0,8"/>
-                    <Button Content="Save display options"
-                            Style="{DynamicResource SecondaryButtonStyle}"
-                            Command="{Binding SaveAppearanceSettingsCommand}"
-                            HorizontalAlignment="Left"/>
+            <Border Style="{DynamicResource CardBorderStyle}"
+                    Padding="20"
+                    Visibility="{Binding SelectedAppIsWhatsApp, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                <StackPanel>
+                    <TextBlock Text="Webhook automation"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               Margin="0,0,0,8"/>
+                    <TextBlock TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               LineHeight="22">
+                        <Run Text="Select "/>
+                        <Run Text="WhatsApp" FontWeight="SemiBold"/>
+                        <Run Text=" from the active windows list on the left to configure webhook polling and automatic message sending."/>
+                    </TextBlock>
+                    <TextBlock Text="{Binding SelectedWindow.FriendlyName, StringFormat=Selected: {0}}"
+                               Margin="0,12,0,0"
+                               FontWeight="SemiBold"
+                               Visibility="{Binding HasSelectedWindow, Converter={StaticResource BoolToVisibility}}"/>
                 </StackPanel>
-            </Expander>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

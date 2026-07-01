@@ -5,6 +5,9 @@ namespace WinSpark.Domain.Interfaces.Connectors;
 public interface IWhatsAppFetchApiClient
 {
     Task<WhatsAppFetchApiResult> FetchAsync(string fetchUrl, string apiKey, CancellationToken cancellationToken);
+
+    /// <summary>GET the webhook URL and confirm HTTP 2xx without requiring message body.</summary>
+    Task<WebhookProbeResult> ProbeAsync(string fetchUrl, string apiKey, CancellationToken cancellationToken);
 }
 
 public interface IWhatsAppGroupSender

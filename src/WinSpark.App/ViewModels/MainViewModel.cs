@@ -156,6 +156,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IWhatsAppChatSwitcher whatsAppChatSwitcher,
         IWhatsAppSidebarScanner whatsAppSidebarScanner,
         IWhatsAppFetchRelayService whatsAppFetchRelayService,
+        IWhatsAppGroupSender whatsAppGroupSender,
+        IWhatsAppFetchApiClient whatsAppFetchApiClient,
+        IWhatsAppMonitorActivityService whatsAppMonitorActivity,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -193,6 +196,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         InitializePhase9E(whatsAppConversationPipeline, whatsAppConversationSession, whatsAppCaptureValidationService, whatsAppSendValidationService);
         InitializeWhatsAppMonitoring(whatsAppChatSwitcher, whatsAppSidebarScanner);
         InitializeWhatsAppFetchWebhook(whatsAppFetchRelayService);
+        InitializeWhatsAppMonitor(whatsAppGroupSender, whatsAppFetchApiClient, whatsAppMonitorActivity);
         InitializeAppearance(settingsRepository);
         InitializePassiveMonitoring();
 

@@ -56,7 +56,7 @@
                                     <TextBlock FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"
                                                TextWrapping="Wrap" Margin="0,2,0,0">
                                         <Run Text="Inject (POST): "/>
-                                        <Run Text="{Binding LocalInjectUrl}"/>
+                                        <Run Text="{Binding LocalInjectUrl, Mode=OneWay}"/>
                                     </TextBlock>
                                     <TextBlock Text="{Binding StatusLine}" FontSize="10"
                                                Foreground="{DynamicResource AccentInfoBrush}"

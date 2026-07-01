@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:WinSpark.App.Converters"
         xmlns:local="clr-namespace:WinSpark.App"
-        Title="winSpark — Windows Observation Platform"
+        Title="winSpark — Desktop App Automation"
         Height="800"
         Width="1280"
         MinHeight="600"
@@ -38,7 +38,7 @@
                                FontSize="22"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource HeaderForegroundBrush}"/>
-                    <TextBlock Text="Windows Observation, Intelligence and Automation Platform"
+                    <TextBlock Text="Select an app · bind a webhook · automate WhatsApp"
                                FontSize="12"
                                Foreground="{DynamicResource HeaderSubtextBrush}"
                                Margin="0,2,0,0"/>

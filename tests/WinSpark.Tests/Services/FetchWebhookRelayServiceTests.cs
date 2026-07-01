@@ -188,6 +188,82 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task BlankWebhookResponse_DoesNotSend()
+    {
+        _apiClient.Setup(a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppFetchApiResult.Blank());
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("BlankGroup");
+        await EnableRelayAsync(service);
+        await service.PollBindingAsync(binding.BindingId);
+
+        _groupSender.Verify(
+            s => s.SendToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        Assert.Empty(_inserted);
+    }
+
+    [Fact]
+    public async Task NonEmptyWebhookResponse_SendsToWhatsApp()
+    {
+        _apiClient.Setup(a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppFetchApiResult.WithMessage("automated reply", null, "plain-text"));
+        _groupSender
+            .Setup(s => s.SendToGroupAsync("SendGroup", "automated reply", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppGroupSendResult.Succeeded("sent-verified", true, true));
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("SendGroup");
+        await EnableRelayAsync(service);
+        await service.PollBindingAsync(binding.BindingId);
+
+        _groupSender.Verify(
+            s => s.SendToGroupAsync("SendGroup", "automated reply", It.IsAny<CancellationToken>()),
+            Times.Once);
+        Assert.Single(_inserted);
+
+        var stored = (await _repository.GetRecentMessagesAsync()).First();
+        Assert.Equal(WhatsAppFetchRelayMessageState.Sent, stored.State);
+    }
+
+    [Fact]
+    public void DefaultPollInterval_IsThreeSeconds() =>
+        Assert.Equal(3, FetchWebhookDefaults.DefaultPollIntervalSeconds);
+
+    [Fact]
+    public async Task PollBindingNow_WorksWhenRelayDisabled()
+    {
+        _apiClient.Setup(a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppFetchApiResult.Blank());
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("Infosys");
+        Assert.False(service.IsRelayEnabled);
+
+        await service.PollBindingNowAsync(binding.BindingId);
+
+        _apiClient.Verify(
+            a => a.FetchAsync(binding.FetchUrl, It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task PollBinding_SkipsWhenRelayDisabledAndNotManual()
+    {
+        _apiClient.Setup(a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppFetchApiResult.Blank());
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("Infosys");
+        await service.PollBindingAsync(binding.BindingId, manual: false);
+
+        _apiClient.Verify(
+            a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task MultipleBindings_PauseOne_OtherStillPolls()
     {
         var calls = new List<string>();
@@ -367,6 +443,7 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
             _groupSender.Object,
             mockServer,
             scheduler,
+            new WhatsAppMonitorActivityService(),
             NullLogger<WhatsAppFetchRelayService>.Instance);
     }
 
@@ -377,7 +454,7 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
             BindingId = Guid.NewGuid().ToString("N"),
             GroupName = group,
             FetchUrl = url,
-            PollIntervalSeconds = 60,
+            PollIntervalSeconds = FetchWebhookDefaults.DefaultPollIntervalSeconds,
             IsEnabled = true
         };
         await _repository.UpsertBindingAsync(binding);
