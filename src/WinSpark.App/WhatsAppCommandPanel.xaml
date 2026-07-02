@@ -33,6 +33,7 @@
                                TextWrapping="Wrap"/>
                 </WrapPanel>
                 <ListBox ItemsSource="{Binding WhatsAppChatThreads}"
+                         DisplayMemberPath="ChatName"
                          SelectedItem="{Binding SelectedWhatsAppChat, Mode=TwoWay}"
                          MaxHeight="140" Margin="0,0,0,8"/>
                 <Grid Margin="0,0,0,4">

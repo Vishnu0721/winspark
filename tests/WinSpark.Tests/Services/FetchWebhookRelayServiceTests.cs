@@ -285,9 +285,9 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
         await service.TriggerPollNowAsync();
 
         Assert.Equal(2, calls.Count);
-        Assert.Contains("http://localhost/webhook/winspark", calls);
-        Assert.Contains("http://localhost/webhook/novus", calls);
-        Assert.DoesNotContain("http://localhost/webhook/infosys", calls);
+        Assert.Contains(FetchWebhookDefaults.MockUrlForGroup("winspark"), calls);
+        Assert.Contains(FetchWebhookDefaults.MockUrlForGroup("Novus Tech Group"), calls);
+        Assert.DoesNotContain(FetchWebhookDefaults.MockUrlForGroup("Infosys"), calls);
     }
 
     [Fact]

@@ -200,6 +200,8 @@ public partial class MainViewModel
         {
             _whatsAppFetchRelayService.ResumePolling();
             await _dispatcher.InvokeAsync(() => IsVerifyingChatBinding = false);
+            if (IsChatBindingVerified == true)
+                await PersistVerifiedBindingIfReadyAsync().ConfigureAwait(true);
         }
     }
 
@@ -257,6 +259,8 @@ public partial class MainViewModel
         finally
         {
             await _dispatcher.InvokeAsync(() => IsVerifyingWebhook = false);
+            if (IsWebhookVerified == true)
+                await PersistVerifiedBindingIfReadyAsync().ConfigureAwait(true);
         }
     }
 

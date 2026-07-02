@@ -391,7 +391,14 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                 binding.BindingId, "blank", now, null, null, queueHint, cancellationToken).ConfigureAwait(false);
             if (IsLocalhostPollUrl(binding.FetchUrl))
                 LastTickHint = queueHint;
-            _monitorActivity.Record(binding.GroupName, "Poll", "No message (HTTP OK, empty body)");
+
+            var queuedForGroup = IsLocalhostPollUrl(binding.FetchUrl)
+                ? _localMock.GetQueuedCount(binding.GroupName)
+                : 0;
+            var pollDetail = queuedForGroup > 0
+                ? $"No message — {queuedForGroup} queued for this chat but poll URL may be wrong ({binding.FetchUrl})"
+                : "No message (HTTP OK, empty body)";
+            _monitorActivity.Record(binding.GroupName, "Poll", pollDetail);
             NotifyStatusChanged();
             return;
         }

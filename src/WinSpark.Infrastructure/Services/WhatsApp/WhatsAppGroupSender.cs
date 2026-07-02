@@ -24,6 +24,7 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
     private static readonly SemaphoreSlim SendGate = new(1, 1);
 
     private readonly IWhatsAppSidebarScanner _sidebarScanner;
+    private readonly IWhatsAppChatSwitcher _chatSwitcher;
     private readonly IWindowDiscoveryEngine _discoveryEngine;
     private readonly IWindowVisualCaptureService _capture;
     private readonly IOcrService _ocr;
@@ -33,6 +34,7 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
 
     public WhatsAppGroupSender(
         IWhatsAppSidebarScanner sidebarScanner,
+        IWhatsAppChatSwitcher chatSwitcher,
         IWindowDiscoveryEngine discoveryEngine,
         IWindowVisualCaptureService capture,
         IOcrService ocr,
@@ -41,6 +43,7 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         ILogger<WhatsAppGroupSender> logger)
     {
         _sidebarScanner = sidebarScanner;
+        _chatSwitcher = chatSwitcher;
         _discoveryEngine = discoveryEngine;
         _capture = capture;
         _ocr = ocr;
@@ -88,7 +91,7 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         {
             return WhatsAppGroupBindingResolveResult.Failed(
                 groupName,
-                $"Group '{groupName}' not found in WhatsApp sidebar. Open Chats and scroll until '{groupName}' is visible.");
+                $"Group '{groupName}' not found. Use the exact name from WhatsApp, scroll until it is visible, or ensure search can find it.");
         }
 
         StoreBinding(groupName, match);
@@ -224,7 +227,25 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (!WhatsAppKeyboardAutomation.FocusWindow(handle))
             return WhatsAppGroupSendResult.Failed("Could not focus WhatsApp for sidebar click.");
 
-        if (!WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, target.ClickScreenX, target.ClickScreenY))
+        if (!HasValidClickCoords(handle, target))
+        {
+            var opened = await _chatSwitcher.SwitchToChatAsync(
+                groupName,
+                handle,
+                new WhatsAppChatSwitchOptions
+                {
+                    RequireVerifiedChatOpen = true,
+                    SuppressForegroundRestore = true
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            if (!opened.Success)
+            {
+                return WhatsAppGroupSendResult.Failed(
+                    opened.FailureReason ?? $"Could not open '{groupName}' via WhatsApp search.");
+            }
+        }
+        else if (!WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, target.ClickScreenX, target.ClickScreenY))
         {
             return WhatsAppGroupSendResult.Failed(
                 $"Could not click '{groupName}' in sidebar at {target.ClickScreenX},{target.ClickScreenY}. Scroll until the group is visible.");
@@ -465,7 +486,71 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
                 return scanTarget;
         }
 
-        return null;
+        return await TryBindViaSearchAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<BoundGroupTarget?> TryBindViaSearchAsync(
+        long handle,
+        string groupName,
+        CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("[GroupSender] '{Group}' not visible in sidebar — trying WhatsApp search", groupName);
+
+        var switchResult = await _chatSwitcher.SwitchToChatAsync(
+            groupName,
+            handle,
+            new WhatsAppChatSwitchOptions
+            {
+                RequireVerifiedChatOpen = true,
+                SuppressForegroundRestore = true
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        if (!switchResult.Success)
+            return null;
+
+        var matchedName = switchResult.ActiveConversationTitle;
+        if (string.IsNullOrWhiteSpace(matchedName))
+            matchedName = switchResult.ChatName;
+        if (string.IsNullOrWhiteSpace(matchedName))
+            matchedName = groupName;
+
+        if (!NamesMatch(groupName, matchedName))
+        {
+            _logger.LogWarning(
+                "[GroupSender] Search opened '{Opened}' but it does not match requested '{Requested}'",
+                matchedName,
+                groupName);
+            return null;
+        }
+
+        if (_sidebarScanner is WhatsAppSidebarScanner scanner)
+        {
+            var (ocr, region, screenRect) = await scanner
+                .CaptureVisibleChatListAsync(handle, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (ocr.Success)
+            {
+                var rows = WhatsAppUnreadChatListParser.ParseVisibleChatRows(ocr, region.Width, region.Height);
+                foreach (var row in rows)
+                {
+                    if (!NamesMatch(groupName, row.ChatName))
+                        continue;
+
+                    var clickX = screenRect.Left + region.X + row.ClickRegionX;
+                    var clickY = screenRect.Top + region.Y + row.ClickRegionY;
+                    if (TryCreateTarget(row.ChatName, clickX, clickY, "Search+VisibleList", handle, out var searchTarget))
+                        return searchTarget;
+                }
+            }
+        }
+
+        _logger.LogInformation(
+            "[GroupSender] Search opened '{Match}' — using session binding without sidebar coords",
+            matchedName);
+
+        return new BoundGroupTarget(matchedName, 0, 0, "SearchOpen", ChatOpenInSession: true);
     }
 
     private BoundGroupTarget? TryMatchRawChatListOcrLines(

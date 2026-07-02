@@ -40,7 +40,24 @@ public static class FetchWebhookUrlNormalizer
             .Replace("{groupname}", slug, StringComparison.OrdinalIgnoreCase)
             .Replace("group-name", slug, StringComparison.OrdinalIgnoreCase);
 
+        if (IsLocalMockWebhookUrl(s))
+            return FetchWebhookDefaults.MockUrlForGroup(groupName);
+
         return s.Trim();
+    }
+
+    private static bool IsLocalMockWebhookUrl(string url)
+    {
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri))
+            return false;
+
+        if (!uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
+            !uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return uri.AbsolutePath.Contains("/webhook/", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool TryValidatePollUrl(string url, out string error)

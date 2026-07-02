@@ -1317,23 +1317,8 @@ internal static class WhatsAppUnreadChatListParser
 
     internal static bool IsLikelyMessagePreview(string text) => WhatsAppChatNameRules.IsLikelyMessagePreview(text);
 
-    internal static bool NamesMatch(string requested, string candidate)
-    {
-        if (string.Equals(requested, candidate, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        static string Normalize(string value) =>
-            value.Trim().TrimEnd('.', '…', ' ');
-
-        var left = Normalize(requested);
-        var right = Normalize(candidate);
-        if (left.Length >= 4 && right.StartsWith(left, StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (right.Length >= 4 && left.StartsWith(right, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return false;
-    }
+    internal static bool NamesMatch(string requested, string candidate) =>
+        WhatsAppChatNameRules.ChatNamesMatch(requested, candidate);
 
     internal static bool ConversationHeaderMatches(
         OcrExtractionResult ocr,

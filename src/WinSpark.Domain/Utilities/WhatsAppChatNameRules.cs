@@ -42,21 +42,55 @@ public static class WhatsAppChatNameRules
         if (string.IsNullOrWhiteSpace(requested) || string.IsNullOrWhiteSpace(candidate))
             return false;
 
-        if (string.Equals(requested, candidate, StringComparison.OrdinalIgnoreCase))
+        var left = NormalizeName(requested);
+        var right = NormalizeName(candidate);
+
+        if (string.Equals(left, right, StringComparison.OrdinalIgnoreCase))
             return true;
 
-        static string Normalize(string value) =>
-            value.Trim().TrimEnd('.', '…', ' ');
+        var (shorter, longer) = left.Length <= right.Length ? (left, right) : (right, left);
+        if (shorter.Length < 4)
+            return false;
 
-        var left = Normalize(requested);
-        var right = Normalize(candidate);
-        if (left.Length >= 4 && right.StartsWith(left, StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (right.Length >= 4 && left.StartsWith(right, StringComparison.OrdinalIgnoreCase))
-            return true;
+        if (!longer.StartsWith(shorter, StringComparison.OrdinalIgnoreCase))
+            return false;
 
-        return false;
+        var coverage = (double)shorter.Length / longer.Length;
+        if (coverage < 0.65 && longer.Length - shorter.Length > 3)
+            return false;
+
+        if (longer.Length > shorter.Length)
+        {
+            var boundary = longer[shorter.Length];
+            var atWordBoundary = boundary is ' ' or '-' or '.' or '…' or '(' or ')';
+            if (!atWordBoundary && coverage < 0.80)
+                return false;
+        }
+
+        var shorterWords = GetWords(shorter);
+        var longerWords = GetWords(longer);
+        if (shorterWords.Length >= 2 && longerWords.Length >= 2)
+        {
+            var matched = 0;
+            for (var i = 0; i < Math.Min(shorterWords.Length, longerWords.Length); i++)
+            {
+                if (!string.Equals(shorterWords[i], longerWords[i], StringComparison.OrdinalIgnoreCase))
+                    break;
+                matched++;
+            }
+
+            if (matched < 2)
+                return false;
+        }
+
+        return true;
     }
+
+    private static string NormalizeName(string value) =>
+        value.Trim().TrimEnd('.', '…', ' ');
+
+    private static string[] GetWords(string value) =>
+        value.Split([' ', '-', '–', '—'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static readonly HashSet<string> MessagePreviewNoise = new(StringComparer.OrdinalIgnoreCase)
     {

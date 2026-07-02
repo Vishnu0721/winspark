@@ -27,4 +27,12 @@ public sealed class FetchWebhookUrlNormalizerTests
         var poll = FetchWebhookDefaults.MockUrlForGroup("winspark");
         Assert.True(FetchWebhookUrlNormalizer.TryValidatePollUrl(poll, out _));
     }
+
+    [Fact]
+    public void NormalizePollUrl_ReplacesStaleLocalWebhookSlugWhenGroupChanges()
+    {
+        var stale = "http://localhost:5001/webhook/winspark";
+        var fixedUrl = FetchWebhookUrlNormalizer.NormalizePollUrl(stale, "Infosys");
+        Assert.Equal(FetchWebhookDefaults.MockUrlForGroup("Infosys"), fixedUrl);
+    }
 }
