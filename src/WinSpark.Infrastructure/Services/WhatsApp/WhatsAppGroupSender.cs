@@ -31,6 +31,7 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
     private readonly IWhatsAppVisualLayoutService _layout;
     private readonly WhatsAppSendPipelineExecutor _sendPipeline;
     private readonly ILogger<WhatsAppGroupSender> _logger;
+    private string? _lastResolveFailureDetail;
 
     public WhatsAppGroupSender(
         IWhatsAppSidebarScanner sidebarScanner,
@@ -86,11 +87,25 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
 
         _logger.LogInformation("[GroupSender] Resolving sidebar binding for group: {GroupName}", groupName);
 
+        _lastResolveFailureDetail = null;
+        var alreadyOpen = await TryBindIfGroupAlreadyOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+        if (alreadyOpen is not null)
+        {
+            StoreBinding(groupName, alreadyOpen);
+            return WhatsAppGroupBindingResolveResult.Resolved(
+                groupName,
+                alreadyOpen.ChatName,
+                alreadyOpen.ClickScreenX,
+                alreadyOpen.ClickScreenY,
+                alreadyOpen.Source);
+        }
+
         var match = await FindGroupInSidebarAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
         if (match is null)
         {
             return WhatsAppGroupBindingResolveResult.Failed(
                 groupName,
+                _lastResolveFailureDetail ??
                 $"Group '{groupName}' not found. Use the exact name from WhatsApp, scroll until it is visible, or ensure search can find it.");
         }
 
@@ -401,6 +416,16 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (WhatsAppUnreadChatListParser.ConversationHeaderMatches(headerOcr, windowWidth, windowHeight, groupName))
             return (headerText, true);
 
+        foreach (var line in headerText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (line.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (WhatsAppChatNameRules.ChatNamesMatch(groupName, line))
+                return (headerText, true);
+            if (VisualChatDetector.ChatNameMatchConfidence(line, groupName) >= 0.85)
+                return (headerText, true);
+        }
+
         var headerLine = headerText
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .FirstOrDefault(line =>
@@ -489,6 +514,28 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         return await TryBindViaSearchAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task<BoundGroupTarget?> TryBindIfGroupAlreadyOpenAsync(
+        long handle,
+        string groupName,
+        CancellationToken cancellationToken)
+    {
+        if (WhatsAppConversationStateHelper.IsSendableConversationOpen(handle, groupName))
+        {
+            var header = await TryGetActiveHeaderChatNameAsync(handle, cancellationToken).ConfigureAwait(false) ?? groupName;
+            _logger.LogInformation("[GroupSender] '{Group}' already open as '{Header}'", groupName, header);
+            return new BoundGroupTarget(header, 0, 0, "AlreadyOpen", ChatOpenInSession: true);
+        }
+
+        if (await IsChatHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+        {
+            var header = await TryGetActiveHeaderChatNameAsync(handle, cancellationToken).ConfigureAwait(false) ?? groupName;
+            _logger.LogInformation("[GroupSender] '{Group}' header confirmed as '{Header}'", groupName, header);
+            return new BoundGroupTarget(header, 0, 0, "HeaderOpen", ChatOpenInSession: true);
+        }
+
+        return null;
+    }
+
     private async Task<BoundGroupTarget?> TryBindViaSearchAsync(
         long handle,
         string groupName,
@@ -501,13 +548,18 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             handle,
             new WhatsAppChatSwitchOptions
             {
+                SearchFallbackOnly = true,
                 RequireVerifiedChatOpen = true,
                 SuppressForegroundRestore = true
             },
             cancellationToken).ConfigureAwait(false);
 
         if (!switchResult.Success)
+        {
+            _lastResolveFailureDetail = switchResult.FailureReason ??
+                                        "WhatsApp search could not open this chat — check the exact group name.";
             return null;
+        }
 
         var matchedName = switchResult.ActiveConversationTitle;
         if (string.IsNullOrWhiteSpace(matchedName))
@@ -515,13 +567,27 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (string.IsNullOrWhiteSpace(matchedName))
             matchedName = groupName;
 
-        if (!NamesMatch(groupName, matchedName))
+        if (!NamesMatch(groupName, matchedName) &&
+            !WhatsAppConversationStateHelper.IsSendableConversationOpen(handle, groupName) &&
+            !await IsChatHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
         {
+            if (CanAcceptSearchApproximateMatch(groupName, matchedName))
+            {
+                _logger.LogWarning(
+                    "[GroupSender] Accepting approximate search match '{Opened}' for requested '{Requested}'",
+                    matchedName,
+                    groupName);
+            }
+            else
+            {
+            _lastResolveFailureDetail =
+                $"Search opened '{matchedName}' which does not match '{groupName}'. Pick the exact name from WhatsApp.";
             _logger.LogWarning(
                 "[GroupSender] Search opened '{Opened}' but it does not match requested '{Requested}'",
                 matchedName,
                 groupName);
             return null;
+            }
         }
 
         if (_sidebarScanner is WhatsAppSidebarScanner scanner)
@@ -666,6 +732,17 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             return true;
 
         return WhatsAppChatNameRules.ChatNamesMatch(expected, candidate);
+    }
+
+    private static bool CanAcceptSearchApproximateMatch(string requested, string opened)
+    {
+        var score = VisualChatDetector.ChatNameMatchConfidence(opened, requested);
+        if (score < 0.5)
+            return false;
+
+        var left = opened.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var right = requested.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return left.Any(x => right.Any(y => string.Equals(x, y, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static bool HasValidClickCoords(long handle, BoundGroupTarget target) =>

@@ -26,7 +26,7 @@
                     Padding="20"
                     Visibility="{Binding SelectedAppIsWhatsApp, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
                 <StackPanel>
-                    <TextBlock Text="Webhook automation"
+                    <TextBlock Text="Window monitor details"
                                FontSize="16"
                                FontWeight="SemiBold"
                                Margin="0,0,0,8"/>
@@ -37,10 +37,49 @@
                         <Run Text="WhatsApp" FontWeight="SemiBold"/>
                         <Run Text=" from the active windows list on the left to configure webhook polling and automatic message sending."/>
                     </TextBlock>
-                    <TextBlock Text="{Binding SelectedWindow.FriendlyName, StringFormat=Selected: {0}}"
-                               Margin="0,12,0,0"
-                               FontWeight="SemiBold"
-                               Visibility="{Binding HasSelectedWindow, Converter={StaticResource BoolToVisibility}}"/>
+                    <Border Margin="0,12,0,0"
+                            Padding="12"
+                            CornerRadius="8"
+                            BorderThickness="1"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            Visibility="{Binding HasSelectedWindow, Converter={StaticResource BoolToVisibility}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="160"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Selected app:" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedWindow.FriendlyName}" FontWeight="SemiBold"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Window title:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedWindow.Title}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Process / PID:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,6,0,0">
+                                <Run Text="{Binding SelectedWindow.ProcessDisplay}"/>
+                                <Run Text=" / "/>
+                                <Run Text="{Binding SelectedWindow.ProcessIdDisplay}"/>
+                            </TextBlock>
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="State:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,6,0,0" Text="{Binding SelectedWindow.StateSummaryDisplay}"/>
+
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="CPU / Memory:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0"/>
+                            <TextBlock Grid.Row="4" Grid.Column="1" Margin="0,6,0,0" Text="{Binding SelectedWindow.CpuMemorySummaryDisplay}"/>
+
+                            <TextBlock Grid.Row="5" Grid.Column="0" Text="Executable:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0"/>
+                            <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SelectedWindow.ExecutableDisplay}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                        </Grid>
+                    </Border>
                 </StackPanel>
             </Border>
         </StackPanel>

@@ -29,6 +29,11 @@ public partial class WindowItemViewModel : ObservableObject
     public string StartTimeDisplay => StartTimeUtc?.ToLocalTime().ToString("g") ?? "N/A";
     public string StateDisplay => WindowState.ToString();
     public string ActiveDisplay => IsActive ? "Active" : "Running";
+    public string ProcessDisplay => string.IsNullOrWhiteSpace(ProcessName) ? "N/A" : ProcessName;
+    public string ProcessIdDisplay => ProcessId > 0 ? ProcessId.ToString() : "N/A";
+    public string StateSummaryDisplay => $"{ActiveDisplay} ({StateDisplay})";
+    public string CpuMemorySummaryDisplay => $"{CpuDisplay} / {MemoryDisplay}";
+    public string ExecutableDisplay => string.IsNullOrWhiteSpace(ExecutablePath) ? "N/A" : ExecutablePath;
 
     public WindowItemViewModel(WindowInfo window, ImageSource? icon, string displayLabel, string displayTitle)
     {

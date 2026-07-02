@@ -13,7 +13,7 @@ namespace WinSpark.Infrastructure.Connectors.WhatsApp;
 public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
 {
     private static readonly TimeSpan AfterClickDelay = TimeSpan.FromMilliseconds(450);
-    private static readonly TimeSpan AfterSearchDelay = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan AfterSearchDelay = TimeSpan.FromMilliseconds(750);
     private static readonly TimeSpan AfterActionVerifyDelay = TimeSpan.FromMilliseconds(350);
 
     private readonly IWhatsAppSidebarScanner _sidebarScanner;
@@ -307,17 +307,6 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
         WhatsAppChatSwitchOptions options,
         CancellationToken cancellationToken)
     {
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out var screenRect, out var windowWidth, out var windowHeight))
-        {
-            return new WhatsAppChatSwitchResult
-            {
-                Success = false,
-                ChatName = chatName,
-                Strategy = "Search",
-                FailureReason = "Could not read window bounds for search."
-            };
-        }
-
         if (!WhatsAppKeyboardAutomation.FocusWindow(handle))
         {
             return new WhatsAppChatSwitchResult
@@ -329,29 +318,13 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
             };
         }
 
-        var searchRegion = _layout.GetRegion(windowWidth, windowHeight, "SearchBox");
-        var clickX = screenRect.Left + searchRegion.X + searchRegion.Width / 2;
-        var clickY = screenRect.Top + searchRegion.Y + searchRegion.Height / 2;
-        if (!WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, clickX, clickY))
-        {
-            return new WhatsAppChatSwitchResult
-            {
-                Success = false,
-                ChatName = chatName,
-                Strategy = "Search",
-                FailureReason = "Could not focus WhatsApp search box."
-            };
-        }
-
-        await Task.Delay(200, cancellationToken).ConfigureAwait(false);
-        _ = WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, clickX, clickY);
-        await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+        ResetWhatsAppSearchUi(handle);
 
         // Safety: force WhatsApp search focus before typing, so text is not typed in compose.
         WhatsAppKeyboardAutomation.SendFindShortcut(handle);
-        await Task.Delay(180, cancellationToken).ConfigureAwait(false);
+        await Task.Delay(220, cancellationToken).ConfigureAwait(false);
         WhatsAppKeyboardAutomation.SendSelectAll(handle);
-        await Task.Delay(80, cancellationToken).ConfigureAwait(false);
+        await Task.Delay(120, cancellationToken).ConfigureAwait(false);
         WhatsAppKeyboardAutomation.SendUnicodeTextPublic(chatName);
         await Task.Delay(AfterSearchDelay, cancellationToken).ConfigureAwait(false);
 
@@ -365,7 +338,7 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
 
         // Some WhatsApp builds keep focus in search input; move to results list explicitly.
         // Try Down+Enter a couple of times before using coordinate-based fallbacks.
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < 3; i++)
         {
             WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x28); // Down
             await Task.Delay(120, cancellationToken).ConfigureAwait(false);
@@ -389,39 +362,13 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
         var searchScan = await _sidebarScanner
             .ScanAsync(handle, requireForegroundCapture: true, cancellationToken)
             .ConfigureAwait(false);
-        var searchMatch = FindMatch(chatName, searchScan.Chats);
+        var searchMatch = FindSearchMatch(chatName, searchScan.Chats);
         if (searchMatch is not null && HasValidClickCoords(handle, searchMatch))
         {
             var clicked = await TryClickChatRowAsync(handle, searchMatch, requireVerified, options, cancellationToken)
                 .ConfigureAwait(false);
             if (clicked.Success)
                 return clicked;
-        }
-
-        var firstResultX = screenRect.Left + searchRegion.X + searchRegion.Width / 2;
-        var candidateYs = new[]
-        {
-            screenRect.Top + searchRegion.Y + searchRegion.Height + 20,
-            screenRect.Top + searchRegion.Y + searchRegion.Height + 44,
-            screenRect.Top + searchRegion.Y + searchRegion.Height + Math.Max(24, searchRegion.Height)
-        };
-
-        foreach (var candidateY in candidateYs)
-        {
-            if (!WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, firstResultX, candidateY))
-                continue;
-
-            await Task.Delay(AfterClickDelay, cancellationToken).ConfigureAwait(false);
-            var candidateResult = await BuildResultAfterActionAsync(
-                    handle,
-                    chatName,
-                    $"Search+ClickY{candidateY - screenRect.Top}",
-                    requireVerified,
-                    options,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            if (candidateResult.Success)
-                return candidateResult;
         }
 
         WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x1B);
@@ -547,6 +494,9 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
                     !string.IsNullOrWhiteSpace(line) &&
                     !line.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
 
+            if (HeaderLinesMatchChat(headerOcr.Text, chatName))
+                return true;
+
             if (VisualChatDetector.ChatNameMatchConfidence(headerLine, chatName) >= 0.7)
                 return true;
 
@@ -574,6 +524,32 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
         }
 
         return false;
+    }
+
+    private static bool HeaderLinesMatchChat(string? headerText, string chatName)
+    {
+        if (string.IsNullOrWhiteSpace(headerText) || string.IsNullOrWhiteSpace(chatName))
+            return false;
+
+        foreach (var line in headerText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (line.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (WhatsAppChatNameRules.ChatNamesMatch(chatName, line))
+                return true;
+            if (VisualChatDetector.ChatNameMatchConfidence(line, chatName) >= 0.85)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static void ResetWhatsAppSearchUi(long handle)
+    {
+        WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x1B);
+        Thread.Sleep(120);
+        WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x1B);
+        Thread.Sleep(150);
     }
 
     private static WhatsAppChatSwitchResult BuildSuccess(string chatName, string strategy, string activeTitle) =>
@@ -619,6 +595,38 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
         }
 
         return null;
+    }
+
+    // Search results can return slight spelling variants (e.g. Cure/Core). Use a conservative fuzzy fallback.
+    private static WhatsAppSidebarChatInfo? FindSearchMatch(string requested, IReadOnlyList<WhatsAppSidebarChatInfo> chats)
+    {
+        var exact = FindMatch(requested, chats);
+        if (exact is not null)
+            return exact;
+
+        WhatsAppSidebarChatInfo? best = null;
+        var bestScore = 0d;
+        foreach (var chat in chats)
+        {
+            var score = VisualChatDetector.ChatNameMatchConfidence(chat.ChatName, requested);
+            if (score < 0.5 || score <= bestScore)
+                continue;
+
+            if (!SharesAnyWord(chat.ChatName, requested))
+                continue;
+
+            best = chat;
+            bestScore = score;
+        }
+
+        return best;
+    }
+
+    private static bool SharesAnyWord(string a, string b)
+    {
+        var left = a.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var right = b.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return left.Any(x => right.Any(y => string.Equals(x, y, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static bool HasValidClickCoords(long handle, WhatsAppSidebarChatInfo chat) =>
