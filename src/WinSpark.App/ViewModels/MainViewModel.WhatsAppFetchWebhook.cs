@@ -97,16 +97,24 @@ public partial class MainViewModel
 
         if (value && (IsChatBindingVerified != true || IsWebhookVerified != true))
         {
-            _suppressRelayToggle = true;
-            IsWhatsAppFetchRelayEnabled = false;
-            _suppressRelayToggle = false;
-            WhatsAppFetchRelayStatus =
-                "Verify chat binding ✓ and webhook URL ✓ before enabling monitoring.";
+            _ = _dispatcher.InvokeAsync(() =>
+            {
+                _suppressRelayToggle = true;
+                IsWhatsAppFetchRelayEnabled = false;
+                _suppressRelayToggle = false;
+                WhatsAppFetchRelayStatus =
+                    "Verify chat binding ✓ and webhook URL ✓ before enabling monitoring.";
+            });
             return;
         }
 
         _ = ApplyFetchRelayEnabledAsync(value);
     }
+
+    private bool IsCurrentChatBindingSaved() =>
+        !string.IsNullOrWhiteSpace(NewFetchGroupName) &&
+        WhatsAppFetchBindings.Any(b =>
+            b.GroupName.Equals(NewFetchGroupName.Trim(), StringComparison.OrdinalIgnoreCase));
 
     private async Task LoadFetchWebhookStateAsync()
     {
@@ -140,7 +148,7 @@ public partial class MainViewModel
                     if (wasEnabled)
                     {
                         WhatsAppFetchRelayStatus =
-                            "Previous session had monitoring on — verify chat ✓ and webhook ✓, then click Start monitoring.";
+                            "Previous session had monitoring on — verify chat ✓ and webhook ✓, then enable monitoring.";
                     }
 
                     if (!string.IsNullOrWhiteSpace(NewFetchUrl))
@@ -169,9 +177,10 @@ public partial class MainViewModel
                 IsChatBindingVerified == true &&
                 IsWebhookVerified == true &&
                 !string.IsNullOrWhiteSpace(NewFetchGroupName) &&
-                !string.IsNullOrWhiteSpace(NewFetchUrl))
+                !string.IsNullOrWhiteSpace(NewFetchUrl) &&
+                !IsCurrentChatBindingSaved())
             {
-                await SaveWebhookBindingCoreAsync().ConfigureAwait(false);
+                await SaveWebhookBindingCoreAsync(triggerPollIfRelayOn: false).ConfigureAwait(false);
             }
 
             await _whatsAppFetchRelayService.SetRelayEnabledAsync(enabled).ConfigureAwait(false);

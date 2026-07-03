@@ -86,8 +86,13 @@ public static class WhatsAppChatNameRules
         return true;
     }
 
-    private static string NormalizeName(string value) =>
-        value.Trim().TrimEnd('.', '…', ' ');
+    private static string NormalizeName(string value)
+    {
+        var trimmed = value.Trim().TrimEnd('.', '…', ' ');
+        // Treat "NOVUS CLUB - 2.0" and "novus club 2.0" as the same label.
+        var collapsed = Regex.Replace(trimmed, @"\s*[-–—]\s*", " ");
+        return Regex.Replace(collapsed, @"\s+", " ").Trim();
+    }
 
     private static string[] GetWords(string value) =>
         value.Split([' ', '-', '–', '—'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

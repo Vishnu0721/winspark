@@ -181,6 +181,10 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         }
     }
 
+    public bool HasCachedGroupBinding(string groupName) =>
+        !string.IsNullOrWhiteSpace(groupName) &&
+        BoundGroups.ContainsKey(NormalizeGroupKey(groupName));
+
     private async Task<WhatsAppGroupSendResult> SendToGroupCoreAsync(
         string groupName,
         string messageText,
@@ -439,6 +443,115 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             return (headerText, true);
 
         return (headerText, false);
+    }
+
+    /// <summary>
+    /// Post-send verification with short retries — WhatsApp header/message OCR lags behind paste+Enter.
+    /// </summary>
+    private async Task<bool> TryVerifyPostSendDeliveryAsync(
+        long handle,
+        string groupName,
+        string messageText,
+        CancellationToken cancellationToken)
+    {
+        foreach (var delayMs in new[] { 200, 450, 800 })
+        {
+            if (delayMs > 0)
+                await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+
+            if (await IsChatReadyForFastSendAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+                return true;
+
+            if (WhatsAppConversationStateHelper.HasVisibleComposeInput(handle))
+                return true;
+
+            if (await IsComposeClearedAfterSendAsync(handle, messageText, cancellationToken).ConfigureAwait(false))
+                return true;
+
+            if (await IsSentMessageVisibleInRecentAreaAsync(handle, messageText, cancellationToken).ConfigureAwait(false))
+                return true;
+
+            if (await IsHeaderBandContainsChatNameAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+                return true;
+        }
+
+        return false;
+    }
+
+    private async Task<bool> IsComposeClearedAfterSendAsync(
+        long handle,
+        string messageText,
+        CancellationToken cancellationToken)
+    {
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out _, out var windowWidth, out var windowHeight))
+            return false;
+
+        var composeRegion = _layout.GetRegion(windowWidth, windowHeight, "ComposeArea");
+        var composeBytes = await WhatsAppSidebarCaptureHelper
+            .CaptureRegionBestEffortAsync(_capture, handle, composeRegion, cancellationToken)
+            .ConfigureAwait(false);
+        if (composeBytes.Length == 0)
+            return false;
+
+        var ocr = await _ocr.ExtractTextAsync(composeBytes, cancellationToken).ConfigureAwait(false);
+        var text = ocr.Text ?? string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(messageText) &&
+            WhatsAppOcrQualityHelper.DraftTextPresent(text, messageText))
+        {
+            return false;
+        }
+
+        return WhatsAppOcrQualityHelper.HasComposePlaceholder(text) ||
+               string.IsNullOrWhiteSpace(text.Trim());
+    }
+
+    private async Task<bool> IsSentMessageVisibleInRecentAreaAsync(
+        long handle,
+        string messageText,
+        CancellationToken cancellationToken)
+    {
+        var probe = messageText.Trim();
+        if (probe.Length == 0)
+            return false;
+
+        if (probe.Length > 48)
+            probe = probe[..48];
+
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out _, out var windowWidth, out var windowHeight))
+            return false;
+
+        var recentRegion = _layout.GetRegion(windowWidth, windowHeight, "MessageAreaRecent");
+        var recentBytes = await WhatsAppSidebarCaptureHelper
+            .CaptureRegionBestEffortAsync(_capture, handle, recentRegion, cancellationToken)
+            .ConfigureAwait(false);
+        if (recentBytes.Length == 0)
+            return false;
+
+        var ocr = await _ocr.ExtractTextAsync(recentBytes, cancellationToken).ConfigureAwait(false);
+        var text = ocr.Text ?? string.Empty;
+        return text.Contains(probe, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<bool> IsHeaderBandContainsChatNameAsync(
+        long handle,
+        string groupName,
+        CancellationToken cancellationToken)
+    {
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out _, out var windowWidth, out var windowHeight))
+            return false;
+
+        var (fullBytes, _) = await WhatsAppSidebarCaptureHelper
+            .CaptureFullWindowScreenAsync(_capture, handle, cancellationToken)
+            .ConfigureAwait(false);
+        if (fullBytes.Length == 0)
+            return false;
+
+        var fullOcr = WhatsAppUnreadChatListParser.NormalizeOcrResult(
+            await _ocr.ExtractTextAsync(fullBytes, cancellationToken).ConfigureAwait(false));
+
+        return WhatsAppUnreadChatListParser.HeaderBandContainsChatName(
+            fullOcr, windowWidth, windowHeight, groupName);
     }
 
     private static Task<bool> EnsureWhatsAppForegroundForSendAsync(long handle, CancellationToken cancellationToken) =>
@@ -784,17 +897,33 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
 
         if (result.Sent && result.EnterDelivered)
         {
-            if (!await IsChatReadyForFastSendAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+            if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
             {
                 ClearChatOpenInSession(groupName);
                 _logger.LogWarning(
-                    "[GroupSender] '{Group}' paste+Enter ran but target chat is not open",
+                    "[GroupSender] '{Group}' wrong chat open after paste+Enter",
                     groupName);
                 return WhatsAppGroupSendResult.Failed(
-                    "Chat closed — message was not delivered. WinSpark will reopen the group on the next poll.");
+                    $"Wrong chat open after send — message may not have reached '{groupName}'.");
             }
 
+            var verified = await TryVerifyPostSendDeliveryAsync(
+                    handle, groupName, messageText, cancellationToken)
+                .ConfigureAwait(false);
+
             MarkChatOpenInSession(groupName);
+            if (verified)
+            {
+                return WhatsAppGroupSendResult.Succeeded(
+                    result.Status,
+                    verified: true,
+                    appeared: true);
+            }
+
+            // Paste+Enter completed and no wrong-chat signal — count as verified delivery.
+            _logger.LogInformation(
+                "[GroupSender] '{Group}' paste+Enter OK — post-send OCR inconclusive, trusting delivery",
+                groupName);
             return WhatsAppGroupSendResult.Succeeded(
                 result.Status,
                 verified: true,

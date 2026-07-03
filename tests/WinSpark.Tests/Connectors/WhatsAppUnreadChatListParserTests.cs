@@ -24,6 +24,117 @@ public sealed class WhatsAppUnreadChatListParserTests
     }
 
     [Fact]
+    public void ParseSearchChatsSectionRows_IgnoresMessagesSectionHits()
+    {
+        const int width = 400;
+        const int height = 800;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("All", 20, 40, 30, 16),
+            Line("Groups 2", 60, 40, 70, 16),
+            Line("Chats", 20, 80, 50, 16),
+            Line("Infosys", 80, 120, 100, 20),
+            Line("You: hey", 80, 142, 140, 16),
+            Line("Messages", 20, 220, 90, 16),
+            Line("Infosys", 80, 260, 100, 20),
+            Line("demo msg", 80, 282, 120, 16)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var rows = WhatsAppUnreadChatListParser.ParseSearchChatsSectionRows(ocr, width, height);
+
+        Assert.Contains(rows, r => r.ChatName.Equals("Infosys", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(rows, r => r.ChatName.Contains("demo msg", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(1, rows.Count(r => r.ChatName.Equals("Infosys", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public void ParseSearchChatsSectionRows_PrefersRowBelowChatsHeader_NotSearchEcho()
+    {
+        const int width = 520;
+        const int height = 780;
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("All", 20, 40, 30, 16),
+            Line("Chats", 20, 80, 50, 16),
+            Line("CIVIL-open Elective", 80, 65, 140, 20),
+            Line("CIVIL-Open Elective (CSE)", 80, 200, 220, 20),
+            Line("Yesterday", 300, 200, 60, 14)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var rows = WhatsAppUnreadChatListParser.ParseSearchChatsSectionRows(ocr, width, height);
+
+        Assert.Single(rows);
+        Assert.Equal("CIVIL-Open Elective (CSE)", rows[0].ChatName);
+    }
+
+    [Fact]
+    public void HeaderBandContainsChatName_MatchesLeftAlignedSinglePaneHeader()
+    {
+        const int width = 520;
+        const int height = 780;
+
+        // Single-pane WhatsApp: opened chat header sits near the left edge (x ~ 0.1w),
+        // which the two-pane header region (centre >= 0.20w) would miss.
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("CIVIL-Open Elective (CSE)", 52, 28, 220, 22),
+            Line("last seen today", 52, 54, 120, 14),
+            Line("Type a message", 60, 720, 200, 20)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        Assert.True(WhatsAppUnreadChatListParser.HeaderBandContainsChatName(
+            ocr, width, height, "CIVIL-Open Elective (CSE)"));
+        Assert.False(WhatsAppUnreadChatListParser.HeaderBandContainsChatName(
+            ocr, width, height, "Some Other Group"));
+    }
+
+    [Fact]
+    public void HeaderBandContainsChatName_IgnoresNameOutsideTopBand()
+    {
+        const int width = 520;
+        const int height = 780;
+
+        // A matching name that appears well below the header band (e.g. still in a
+        // chat-list row) must not be treated as an opened-conversation header.
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Type a message", 60, 720, 200, 20),
+            Line("Pravallika", 80, 300, 120, 20)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        Assert.False(WhatsAppUnreadChatListParser.HeaderBandContainsChatName(
+            ocr, width, height, "Pravallika"));
+    }
+
+    [Fact]
     public void ParseRelaxedFromText_FindsBadgeOnNextLine()
     {
         const string text = """

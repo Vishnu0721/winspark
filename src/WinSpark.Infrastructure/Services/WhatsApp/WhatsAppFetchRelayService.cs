@@ -136,6 +136,9 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
 
     private async Task BindGroupInBackgroundAsync(string groupName)
     {
+        if (_groupSender.HasCachedGroupBinding(groupName))
+            return;
+
         try
         {
             var resolved = await _groupSender.ResolveGroupBindingAsync(groupName).ConfigureAwait(false);

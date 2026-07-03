@@ -5,6 +5,67 @@
              Background="Transparent">
     <UserControl.Resources>
         <converters:InverseBoolConverter x:Key="InverseBool"/>
+
+        <!-- Dark console surface for activity log (matches winSpark sky/slate palette) -->
+        <SolidColorBrush x:Key="ActivityLogBackgroundBrush" Color="#0F172A"/>
+        <SolidColorBrush x:Key="ActivityLogBorderBrush" Color="#334155"/>
+        <SolidColorBrush x:Key="ActivityLogTextBrush" Color="#CBD5E1"/>
+        <SolidColorBrush x:Key="ActivityLogMutedBrush" Color="#64748B"/>
+
+        <Style x:Key="MonitorToggleSwitchStyle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Track"
+                                Background="#CBD5E1"
+                                CornerRadius="12"
+                                BorderThickness="0">
+                            <Ellipse x:Name="Thumb"
+                                     Width="18" Height="18"
+                                     Fill="White"
+                                     HorizontalAlignment="Left"
+                                     Margin="3,0,0,0"
+                                     VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ActivityLogListBoxStyle" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        </Style>
+
+        <Style x:Key="ActivityLogListBoxItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="4,3"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
     <StackPanel MaxWidth="760">
         <TextBlock Text="WhatsApp Monitor"
@@ -12,7 +73,7 @@
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource PrimaryBrush}"
                    Margin="0,0,0,4"/>
-        <TextBlock Text="Pick a chat, verify bindings, then start monitoring."
+        <TextBlock Text="Pick a chat, verify bindings, then enable monitoring."
                    Foreground="{DynamicResource TextSecondaryBrush}"
                    TextWrapping="Wrap"
                    Margin="0,0,0,16"/>
@@ -106,19 +167,41 @@
                 <TextBlock Text="API key (optional)" FontSize="10"
                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                 <TextBox Text="{Binding NewFetchApiKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
-                <WrapPanel>
-                    <Button Content="Start monitoring"
-                            Style="{DynamicResource PrimaryButtonStyle}"
-                            Command="{Binding SaveAndStartWebhookAutomationCommand}"
-                            Padding="14,8" Margin="0,0,8,0"/>
-                    <Button Content="Poll now"
-                            Style="{DynamicResource SecondaryButtonStyle}"
-                            Command="{Binding PollFetchWebhookNowCommand}"
-                            Padding="14,8"/>
-                </WrapPanel>
-                <CheckBox Content="Monitoring enabled (requires both ✓ verifications)"
-                          IsChecked="{Binding IsWhatsAppFetchRelayEnabled}"
-                          Margin="0,12,0,0"/>
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="Monitoring" FontWeight="SemiBold"/>
+                        <TextBlock Text="Requires both ✓ verifications to enable."
+                                   FontSize="10"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ToggleButton Style="{StaticResource MonitorToggleSwitchStyle}"
+                                      IsChecked="{Binding IsWhatsAppFetchRelayEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      ToolTip="Enable or disable webhook polling for this chat"/>
+                        <TextBlock VerticalAlignment="Center"
+                                   Margin="10,0,0,0"
+                                   FontSize="12">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="Disabled"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsWhatsAppFetchRelayEnabled}" Value="True">
+                                            <Setter Property="Text" Value="Enabled"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
                 <TextBlock Text="{Binding WhatsAppFetchRelayStatus}"
                            FontSize="11"
                            Foreground="{DynamicResource AccentInfoBrush}"
@@ -135,19 +218,28 @@
                            FontSize="10"
                            Foreground="{DynamicResource TextSecondaryBrush}"
                            Margin="0,0,0,8"/>
-                <ListBox ItemsSource="{Binding WhatsAppMonitorActivities}"
-                         MaxHeight="280"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding DisplayLine, Mode=OneWay}"
-                                       TextWrapping="Wrap"
-                                       FontSize="12"
-                                       Padding="0,2"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                <Border Background="{StaticResource ActivityLogBackgroundBrush}"
+                        BorderBrush="{StaticResource ActivityLogBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="10,8"
+                        Margin="0,0,0,0">
+                    <ListBox ItemsSource="{Binding WhatsAppMonitorActivities}"
+                             Style="{StaticResource ActivityLogListBoxStyle}"
+                             ItemContainerStyle="{StaticResource ActivityLogListBoxItemStyle}"
+                             MaxHeight="280">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayLine, Mode=OneWay}"
+                                           TextWrapping="Wrap"
+                                           FontSize="11"
+                                           FontFamily="Consolas"
+                                           Padding="0,1"
+                                           Foreground="{StaticResource ActivityLogTextBrush}"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
             </StackPanel>
         </Border>
 

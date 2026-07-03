@@ -812,6 +812,101 @@ internal static class WhatsAppUnreadChatListParser
         return ParseChatRows(ocr.Lines, regionWidth, regionHeight, navSplitRatio: 0.0, unreadOnly: false);
     }
 
+    /// <summary>
+    /// Parses only the Chats section of WhatsApp search results (rows above the Messages header).
+    /// </summary>
+    public static IReadOnlyList<WhatsAppParsedChatRow> ParseSearchChatsSectionRows(
+        OcrExtractionResult ocr,
+        int regionWidth,
+        int regionHeight)
+    {
+        if (!HasRecognizedContent(ocr) || regionWidth <= 0 || regionHeight <= 0)
+            return [];
+
+        var lines = ocr.Lines
+            .Where(l => !string.IsNullOrWhiteSpace(l.Text))
+            .OrderBy(l => l.BoundingBox.Y)
+            .ToList();
+
+        var messagesHeaderY = lines
+            .Where(l => IsSearchMessagesSectionHeader(l.Text))
+            .Select(l => l.BoundingBox.Y)
+            .DefaultIfEmpty(int.MaxValue)
+            .Min();
+
+        // Rows must sit below the "Chats" section label (and filter chips). OCR
+        // often echoes the typed query near the top (e.g. Y≈65) which is not a
+        // clickable chat row — clicking there leaves search open (composeOpen=false).
+        var chatsSectionMinY = lines
+            .Where(l => l.Text.Trim().Equals("Chats", StringComparison.OrdinalIgnoreCase))
+            .Select(l => l.BoundingBox.Y + l.BoundingBox.Height + 4)
+            .DefaultIfEmpty((int)(regionHeight * 0.12))
+            .Max();
+
+        var chatsSectionLines = lines
+            .Where(l => l.BoundingBox.Y >= chatsSectionMinY)
+            .Where(l => l.BoundingBox.Y < messagesHeaderY - 6)
+            .Where(l => !IsSearchPanelChromeLine(l.Text))
+            .Where(l => !l.Text.TrimStart().StartsWith("q ", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var rows = new List<WhatsAppParsedChatRow>();
+        foreach (var line in chatsSectionLines)
+        {
+            var name = line.Text.Trim();
+            if (!IsLikelyChatName(name))
+                continue;
+
+            if (IsTimestamp(name) ||
+                IsUnreadCount(name) ||
+                name.StartsWith("You:", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains(" is also in this group", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            rows.Add(new WhatsAppParsedChatRow
+            {
+                ChatName = name,
+                UnreadCount = 0,
+                // Click the horizontal centre of the chat-list column, not the
+                // centre of the (possibly very wide) name text. Long names would
+                // otherwise push the click past the list column and miss the row.
+                ClickRegionX = Math.Max(24, regionWidth / 2),
+                ClickRegionY = line.BoundingBox.Y + Math.Max(12, line.BoundingBox.Height / 2)
+            });
+        }
+
+        return DeduplicateRows(rows);
+    }
+
+    private static bool IsSearchMessagesSectionHeader(string text) =>
+        text.Trim().Equals("Messages", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSearchPanelChromeLine(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length <= 1)
+            return true;
+
+        if (trimmed.Equals("Chats", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("All", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Unread", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Favourites", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Favorites", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (trimmed.StartsWith("Groups", StringComparison.OrdinalIgnoreCase) &&
+            trimmed.Length <= 24)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
     private static List<WhatsAppParsedChatRow> ParseChatRows(
         IReadOnlyList<RecognizedTextLine> lines,
         int regionWidth,
@@ -1331,6 +1426,47 @@ internal static class WhatsAppUnreadChatListParser
 
         var header = TryParseConversationHeader(ocr.Lines, windowWidth, windowHeight);
         return !string.IsNullOrWhiteSpace(header) && NamesMatch(chatName, header);
+    }
+
+    /// <summary>
+    /// Layout-agnostic header check: scans the top band of the window at ANY
+    /// horizontal position for the chat name. Unlike <see cref="ConversationHeaderMatches"/>
+    /// this does not assume a two-pane layout, so it also recognises the header
+    /// when WhatsApp shows a single-pane (list-only / narrow) window where the
+    /// opened chat's title sits near the left edge.
+    /// </summary>
+    internal static bool HeaderBandContainsChatName(
+        OcrExtractionResult ocr,
+        int windowWidth,
+        int windowHeight,
+        string chatName)
+    {
+        if (!HasRecognizedContent(ocr) || string.IsNullOrWhiteSpace(chatName) || windowHeight <= 0)
+            return false;
+
+        var bottom = windowHeight * 0.16;
+
+        foreach (var line in ocr.Lines)
+        {
+            if (string.IsNullOrWhiteSpace(line.Text))
+                continue;
+
+            var centerY = line.BoundingBox.Y + line.BoundingBox.Height / 2.0;
+            if (centerY > bottom)
+                continue;
+
+            if (line.Text.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var name = CleanChatName(line.Text);
+            if (!IsLikelyChatName(name) && !IsLikelyHeaderName(name))
+                continue;
+
+            if (NamesMatch(chatName, name))
+                return true;
+        }
+
+        return false;
     }
 
     private static List<List<RecognizedTextLine>> ClusterLines(

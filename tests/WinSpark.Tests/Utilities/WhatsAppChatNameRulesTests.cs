@@ -8,6 +8,7 @@ public sealed class WhatsAppChatNameRulesTests
     [InlineData("winspark", "winspark")]
     [InlineData("Infosys", "infosys")]
     [InlineData("Novus Tech Group", "Novus Tech Gr")]
+    [InlineData("novus club 2.0", "NOVUS CLUB - 2.0")]
     public void ChatNamesMatch_AcceptsExactOrTruncatedSidebarLabel(string requested, string candidate)
     {
         Assert.True(WhatsAppChatNameRules.ChatNamesMatch(requested, candidate));

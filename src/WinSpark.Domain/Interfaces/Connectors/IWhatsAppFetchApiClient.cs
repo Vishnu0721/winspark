@@ -27,4 +27,7 @@ public interface IWhatsAppGroupSender
     void ResetGroupSendSession(string groupName);
 
     void ResetRelaySendTarget();
+
+    /// <summary>True when a sidebar/search binding is already cached for this group.</summary>
+    bool HasCachedGroupBinding(string groupName);
 }

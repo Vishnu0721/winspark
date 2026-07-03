@@ -231,7 +231,9 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
 
         long handle,
 
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+
+        bool restoreForeground = true)
 
     {
 
@@ -265,7 +267,9 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
 
         {
 
-            WhatsAppForegroundHelper.TryRestoreForeground(previousForeground);
+            if (restoreForeground)
+
+                WhatsAppForegroundHelper.TryRestoreForeground(previousForeground);
 
         }
 

@@ -1,26 +1,37 @@
 {
-  "ranAtUtc": "2026-06-22T08:58:43.8500850Z",
+  "ranAtUtc": "2026-07-03T10:41:26.6266955Z",
   "whatsAppRunning": true,
-  "mainWindowTitle": "WhatsApp",
-  "agentContext": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
+  "mainWindowTitle": "(1) WhatsApp",
+  "agentContext": "WhatsApp: 1 unread in \u0027WhatsApp\u0027.",
   "conversationTitle": "WhatsApp",
-  "unreadCount": 0,
-  "resolvedHandle": 853246,
-  "boundProcessName": "WhatsApp.Root",
+  "unreadCount": 1,
+  "resolvedHandle": 198424,
+  "boundProcessName": "msedgewebview2",
   "observationWindows": [
     {
-      "Handle": 853246,
+      "Handle": 198424,
+      "Title": "(1) WhatsApp",
+      "ProcessName": "msedgewebview2.exe",
+      "IsActive": false
+    },
+    {
+      "Handle": 133352,
       "Title": "WhatsApp",
       "ProcessName": "WhatsApp.Root.exe",
       "IsActive": false
     }
   ],
   "sidebar": {
-    "Success": false,
-    "UnreadChatCount": 0,
-    "Source": "TieredScan\u002BChatListFallback",
-    "FailureReason": "No verified unread chats \u2014 keep WhatsApp chat list visible and Refresh.",
-    "chatNames": []
+    "Success": true,
+    "UnreadChatCount": 1,
+    "Source": "TieredScan\u002BLeftPanelOCR\u002BGreenBadge\u002B1Chats",
+    "FailureReason": null,
+    "chatNames": [
+      {
+        "ChatName": "91 99125 59210",
+        "UnreadCount": 1
+      }
+    ]
   },
   "capture": {
     "ChatName": "WhatsApp",

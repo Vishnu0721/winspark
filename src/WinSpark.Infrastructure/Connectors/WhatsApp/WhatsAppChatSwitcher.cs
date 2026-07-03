@@ -328,20 +328,32 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
         WhatsAppKeyboardAutomation.SendUnicodeTextPublic(chatName);
         await Task.Delay(AfterSearchDelay, cancellationToken).ConfigureAwait(false);
 
-        // In WhatsApp search, Enter usually opens the top result reliably.
-        WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x0D);
-        await Task.Delay(AfterClickDelay, cancellationToken).ConfigureAwait(false);
-        var enterResult = await BuildResultAfterActionAsync(handle, chatName, "Search+Enter", requireVerified, options, cancellationToken)
+        // Open from Chats section only — skip Messages hits below filter chips.
+        var chatsSectionResult = await TryOpenSearchChatsSectionRowAsync(
+                handle, chatName, requireVerified, options, cancellationToken)
             .ConfigureAwait(false);
-        if (enterResult.Success)
+        if (chatsSectionResult is { Success: true })
+            return chatsSectionResult;
+
+        var uiaResult = await TryActivateSearchChatsSectionRowViaUiaAsync(
+                handle, chatName, requireVerified, options, cancellationToken)
+            .ConfigureAwait(false);
+        if (uiaResult is { Success: true })
+            return uiaResult;
+
+        var enterResult = await TryOpenSingleSearchResultViaEnterAsync(
+                handle, chatName, requireVerified, options, cancellationToken)
+            .ConfigureAwait(false);
+        if (enterResult is { Success: true })
             return enterResult;
 
-        // Some WhatsApp builds keep focus in search input; move to results list explicitly.
-        // Try Down+Enter a couple of times before using coordinate-based fallbacks.
         for (var i = 0; i < 3; i++)
         {
-            WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x28); // Down
-            await Task.Delay(120, cancellationToken).ConfigureAwait(false);
+            if (!WhatsAppKeyboardAutomation.FocusWindow(handle))
+                continue;
+
+            WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x28); // Down — focus Chats rows
+            await Task.Delay(160, cancellationToken).ConfigureAwait(false);
             WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x0D); // Enter
             await Task.Delay(AfterClickDelay, cancellationToken).ConfigureAwait(false);
 
@@ -353,22 +365,11 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
                     options,
                     cancellationToken)
                 .ConfigureAwait(false);
-            if (downEnterResult.Success)
+            if (downEnterResult is { Success: true })
+            {
+                ResetWhatsAppSearchUi(handle);
                 return downEnterResult;
-        }
-
-        // Prefer OCR-driven click after search text entry, because fixed Y offsets can land on
-        // section headers or blank areas (resulting in "search shown but chat not opened").
-        var searchScan = await _sidebarScanner
-            .ScanAsync(handle, requireForegroundCapture: true, cancellationToken)
-            .ConfigureAwait(false);
-        var searchMatch = FindSearchMatch(chatName, searchScan.Chats);
-        if (searchMatch is not null && HasValidClickCoords(handle, searchMatch))
-        {
-            var clicked = await TryClickChatRowAsync(handle, searchMatch, requireVerified, options, cancellationToken)
-                .ConfigureAwait(false);
-            if (clicked.Success)
-                return clicked;
+            }
         }
 
         WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x1B);
@@ -377,8 +378,160 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
             Success = false,
             ChatName = chatName,
             Strategy = "Search",
-            FailureReason = "Search found group text but could not open conversation from results list."
+            FailureReason =
+                $"Search found '{chatName}' but could not open the chat row — pick the exact name from the Chats section (not Messages)."
         };
+    }
+
+    private async Task<WhatsAppChatSwitchResult?> TryOpenSearchChatsSectionRowAsync(
+        long handle,
+        string chatName,
+        bool requireVerified,
+        WhatsAppChatSwitchOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (_sidebarScanner is not WhatsAppSidebarScanner scanner)
+            return null;
+
+        var (ocr, region, screenRect) = await scanner
+            .CaptureVisibleChatListAsync(handle, cancellationToken, restoreForeground: false)
+            .ConfigureAwait(false);
+        if (!ocr.Success)
+            return null;
+
+        var rows = WhatsAppUnreadChatListParser.ParseSearchChatsSectionRows(ocr, region.Width, region.Height);
+        var matches = RankSearchChatsSectionMatches(rows, chatName);
+        if (matches.Count == 0)
+            return null;
+
+        foreach (var match in matches)
+        {
+            _logger.LogInformation(
+                "[ChatSwitch] Search Chats row '{Name}' at region {X},{Y}",
+                match.ChatName,
+                match.ClickRegionX,
+                match.ClickRegionY);
+
+            var chat = new WhatsAppSidebarChatInfo
+            {
+                ChatName = match.ChatName,
+                ClickScreenX = screenRect.Left + region.X + match.ClickRegionX,
+                ClickScreenY = screenRect.Top + region.Y + match.ClickRegionY
+            };
+
+            if (!HasValidClickCoords(handle, chat))
+                continue;
+
+            var clicked = await TryClickChatRowAsync(handle, chat, requireVerified, options, cancellationToken)
+                .ConfigureAwait(false);
+            if (clicked.Success)
+            {
+                ResetWhatsAppSearchUi(handle);
+                return clicked;
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<WhatsAppChatSwitchResult?> TryOpenSingleSearchResultViaEnterAsync(
+        long handle,
+        string chatName,
+        bool requireVerified,
+        WhatsAppChatSwitchOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (_sidebarScanner is not WhatsAppSidebarScanner scanner)
+            return null;
+
+        var (ocr, region, _) = await scanner
+            .CaptureVisibleChatListAsync(handle, cancellationToken, restoreForeground: false)
+            .ConfigureAwait(false);
+        if (!ocr.Success)
+            return null;
+
+        var matches = RankSearchChatsSectionMatches(
+            WhatsAppUnreadChatListParser.ParseSearchChatsSectionRows(ocr, region.Width, region.Height),
+            chatName);
+        if (matches.Count != 1)
+            return null;
+
+        if (!WhatsAppKeyboardAutomation.FocusWindow(handle))
+            return null;
+
+        _logger.LogInformation("[ChatSwitch] Single search result for '{Name}' — opening with Enter", chatName);
+        WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x0D);
+        await Task.Delay(AfterClickDelay, cancellationToken).ConfigureAwait(false);
+
+        var result = await BuildResultAfterActionAsync(
+                handle,
+                chatName,
+                "Search+Enter",
+                requireVerified,
+                options,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (result.Success)
+            ResetWhatsAppSearchUi(handle);
+        return result;
+    }
+
+    private static List<WhatsAppParsedChatRow> RankSearchChatsSectionMatches(
+        IReadOnlyList<WhatsAppParsedChatRow> rows,
+        string chatName) =>
+        rows
+            .Where(r =>
+                WhatsAppUnreadChatListParser.NamesMatch(chatName, r.ChatName) ||
+                WhatsAppChatNameRules.ChatNamesMatch(chatName, r.ChatName))
+            .OrderByDescending(r => VisualChatDetector.ChatNameMatchConfidence(r.ChatName, chatName))
+            .ThenByDescending(r => r.ChatName.Length)
+            .ToList();
+
+    private async Task<WhatsAppChatSwitchResult?> TryActivateSearchChatsSectionRowViaUiaAsync(
+        long handle,
+        string chatName,
+        bool requireVerified,
+        WhatsAppChatSwitchOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out var screenRect, out var windowWidth, out var windowHeight))
+            return null;
+
+        var searchRegion = _layout.GetRegion(windowWidth, windowHeight, "SearchBox");
+        var minScreenY = screenRect.Top + searchRegion.Y + searchRegion.Height + 4;
+        var row = WhatsAppChatListUiAutomation.TryFindFirstSearchResultRow(handle, minScreenY, chatName);
+        if (row is null)
+            return null;
+
+        _logger.LogInformation(
+            "[ChatSwitch] UIA Chats search row '{Name}' at {X},{Y}",
+            row.ChatName,
+            row.ClickScreenX,
+            row.ClickScreenY);
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (!WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, row.ClickScreenX, row.ClickScreenY))
+                return null;
+
+            await Task.Delay(attempt == 0 ? AfterClickDelay : TimeSpan.FromMilliseconds(700), cancellationToken)
+                .ConfigureAwait(false);
+            var result = await BuildResultAfterActionAsync(
+                    handle,
+                    chatName,
+                    "Search+UIAChats",
+                    requireVerified,
+                    options,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (result.Success)
+            {
+                ResetWhatsAppSearchUi(handle);
+                return result;
+            }
+        }
+
+        return null;
     }
 
     private async Task<WhatsAppChatSwitchResult> BuildResultAfterActionAsync(
@@ -421,8 +574,9 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
 
         if (requireVerified)
         {
-            if (options.MinimalVerification &&
-                await IsChatOpenAfterSettleAsync(handle, chatName, options, cancellationToken).ConfigureAwait(false))
+            // WhatsApp (WebView2) can render a freshly opened chat slowly. Give it a
+            // longer settle window and re-check (now layout-agnostic + compose-gated).
+            if (await IsChatOpenAfterSettleAsync(handle, chatName, options, cancellationToken).ConfigureAwait(false))
             {
                 _logger.LogInformation("[ChatSwitch] Opened {Chat} via {Strategy} (settled header verify)", chatName, strategy);
                 return BuildSuccess(chatName, $"{strategy}+SettledHeader", chatName);
@@ -514,6 +668,8 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
             .CaptureFullWindowScreenAsync(_capture, handle, cancellationToken)
             .ConfigureAwait(false);
 
+        var composeOpen = WhatsAppConversationStateHelper.HasVisibleComposeInput(handle);
+
         if (fullBytes.Length > 0 && SidebarCaptureQuality.HasUsableCapture(fullBytes))
         {
             var fullOcr = WhatsAppUnreadChatListParser.NormalizeOcrResult(
@@ -521,9 +677,40 @@ public sealed class WhatsAppChatSwitcher : IWhatsAppChatSwitcher
 
             if (WhatsAppUnreadChatListParser.ConversationHeaderMatches(fullOcr, windowWidth, windowHeight, chatName))
                 return true;
+
+            // Single-pane / narrow WhatsApp: the opened chat's header sits near
+            // the left edge, so the two-pane header region misses it. Accept a
+            // layout-agnostic top-band match, but only when a real message
+            // composer is present — this guarantees a conversation is actually
+            // open and avoids matching the (identical) text still in the search box.
+            if (composeOpen &&
+                WhatsAppUnreadChatListParser.HeaderBandContainsChatName(fullOcr, windowWidth, windowHeight, chatName))
+                return true;
+
+            _logger.LogInformation(
+                "[ChatSwitch] Verify '{Chat}' inconclusive — composeOpen={Compose}, fullOcrHead='{Head}'",
+                chatName,
+                composeOpen,
+                Truncate(fullOcr.Text, 160));
+        }
+        else
+        {
+            _logger.LogInformation(
+                "[ChatSwitch] Verify '{Chat}' inconclusive — no usable full-window capture, composeOpen={Compose}",
+                chatName,
+                composeOpen);
         }
 
         return false;
+    }
+
+    private static string Truncate(string? text, int max)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        var collapsed = text.Replace('\n', '|').Replace('\r', ' ').Trim();
+        return collapsed.Length <= max ? collapsed : collapsed[..max];
     }
 
     private static bool HeaderLinesMatchChat(string? headerText, string chatName)

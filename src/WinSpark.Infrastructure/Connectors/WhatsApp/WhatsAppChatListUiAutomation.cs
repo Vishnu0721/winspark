@@ -112,45 +112,45 @@ internal static class WhatsAppChatListUiAutomation
 
 
 
-            var listItems = FindSearchResultListItems(root, windowRect, minScreenY);
+            var messagesSectionMinY = FindSearchMessagesSectionMinY(root, windowRect, minScreenY);
+            var listItems = FindSearchResultListItems(root, windowRect, minScreenY)
+                .Where(item =>
+                {
+                    var rect = SafeRect(item);
+                    return messagesSectionMinY <= 0 || rect.Y + 2 < messagesSectionMinY - 8;
+                })
+                .ToList();
+
+            SearchResultRow? best = null;
+            var bestScore = 0d;
 
             foreach (var item in listItems)
-
             {
-
                 var rect = SafeRect(item);
-
                 if (!IsSearchResultRowShape(rect, minScreenY))
-
                     continue;
-
-
 
                 var parsed = TryParseListItem(item, windowRect, requireUnreadBadge: false);
-
                 if (parsed is null || IsSearchUiNoise(parsed.ChatName))
-
                     continue;
-
-
 
                 if (!NamesMatchSearchResult(expectedGroupName, parsed.ChatName))
-
                     continue;
 
-
+                var score = VisualChatDetector.ChatNameMatchConfidence(parsed.ChatName, expectedGroupName);
+                if (score < bestScore)
+                    continue;
 
                 var (clickX, clickY) = GetSearchResultClickPoint(rect);
-
                 var activated = TryActivateListItem(item);
+                best = new SearchResultRow(parsed.ChatName, clickX, clickY, activated);
+                bestScore = score;
 
-                return new SearchResultRow(parsed.ChatName, clickX, clickY, activated);
-
+                if (string.Equals(parsed.ChatName.Trim(), expectedGroupName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return best;
             }
 
-
-
-            return null;
+            return best;
 
         }
 
@@ -261,6 +261,43 @@ internal static class WhatsAppChatListUiAutomation
         rect.Height is >= 44 and <= 100 &&
 
         rect.Width >= 100;
+
+
+
+    private static double FindSearchMessagesSectionMinY(AutomationElement root, Rect windowRect, double minScreenY)
+    {
+        var maxLeftPanelX = windowRect.X + windowRect.Width * 0.42;
+        var queue = new Queue<(AutomationElement Element, int Depth)>();
+        queue.Enqueue((root, 0));
+
+        while (queue.Count > 0)
+        {
+            var (element, depth) = queue.Dequeue();
+            if (depth > 24)
+                continue;
+
+            var name = SafeName(element);
+            if (!string.IsNullOrWhiteSpace(name) &&
+                name.Trim().Equals("Messages", StringComparison.OrdinalIgnoreCase))
+            {
+                var rect = SafeRect(element);
+                if (rect.X <= maxLeftPanelX && rect.Y + 2 >= minScreenY)
+                    return rect.Y;
+            }
+
+            AutomationElementCollection? children = null;
+            try { children = element.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition); }
+            catch { continue; }
+
+            if (children is null)
+                continue;
+
+            foreach (AutomationElement child in children)
+                queue.Enqueue((child, depth + 1));
+        }
+
+        return 0;
+    }
 
 
 
