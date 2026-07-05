@@ -82,6 +82,28 @@ public sealed class WhatsAppUnreadChatListParserTests
     }
 
     [Fact]
+    public void SearchPanelShowsArchivedMatch_DetectsArchivedLabelBesideChatName()
+    {
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Chats", 20, 80, 50, 16),
+            Line("Anusha Gvp", 80, 120, 120, 20),
+            Line("Archived", 80, 142, 70, 14),
+            Line("Ok", 80, 158, 40, 14)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        Assert.True(WhatsAppUnreadChatListParser.SearchPanelShowsArchivedMatch(ocr, "Anusha Gvp"));
+        Assert.False(WhatsAppUnreadChatListParser.SearchPanelShowsArchivedMatch(ocr, "Someone Else"));
+    }
+
+    [Fact]
     public void HeaderBandContainsChatName_MatchesLeftAlignedSinglePaneHeader()
     {
         const int width = 520;

@@ -559,6 +559,7 @@ internal static class WhatsAppUnreadChatListParser
             return string.Empty;
 
         var cleaned = TrailingTimeSuffixRegex.Replace(text.Trim(), string.Empty).Trim();
+        cleaned = WhatsAppChatNameRules.StripDecorations(cleaned.TrimEnd(':', '.', '-', ' '));
         return cleaned.TrimEnd(':', '.', '-', ' ');
     }
 
@@ -859,6 +860,7 @@ internal static class WhatsAppUnreadChatListParser
 
             if (IsTimestamp(name) ||
                 IsUnreadCount(name) ||
+                name.Equals("Archived", StringComparison.OrdinalIgnoreCase) ||
                 name.StartsWith("You:", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains(" is also in this group", StringComparison.OrdinalIgnoreCase))
             {
@@ -867,7 +869,7 @@ internal static class WhatsAppUnreadChatListParser
 
             rows.Add(new WhatsAppParsedChatRow
             {
-                ChatName = name,
+                ChatName = CleanChatName(name),
                 UnreadCount = 0,
                 // Click the horizontal centre of the chat-list column, not the
                 // centre of the (possibly very wide) name text. Long names would
@@ -878,6 +880,43 @@ internal static class WhatsAppUnreadChatListParser
         }
 
         return DeduplicateRows(rows);
+    }
+
+    /// <summary>
+    /// True when search OCR shows a matching chat row labelled Archived (cannot open until unarchived).
+    /// </summary>
+    public static bool SearchPanelShowsArchivedMatch(OcrExtractionResult ocr, string chatName)
+    {
+        if (!HasRecognizedContent(ocr) || string.IsNullOrWhiteSpace(chatName))
+            return false;
+
+        var lines = ocr.Lines
+            .Where(l => !string.IsNullOrWhiteSpace(l.Text))
+            .OrderBy(l => l.BoundingBox.Y)
+            .ToList();
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var name = lines[i].Text.Trim();
+            if (!NamesMatch(chatName, name) && !WhatsAppChatNameRules.ChatNamesMatch(chatName, name))
+                continue;
+
+            var nameBottom = lines[i].BoundingBox.Y + lines[i].BoundingBox.Height;
+            for (var j = i + 1; j < lines.Count && j < i + 4; j++)
+            {
+                var next = lines[j].Text.Trim();
+                if (lines[j].BoundingBox.Y - nameBottom > 36)
+                    break;
+
+                if (next.Equals("Archived", StringComparison.OrdinalIgnoreCase) ||
+                    next.Contains("archived", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static bool IsSearchMessagesSectionHeader(string text) =>
@@ -1415,6 +1454,10 @@ internal static class WhatsAppUnreadChatListParser
     internal static bool NamesMatch(string requested, string candidate) =>
         WhatsAppChatNameRules.ChatNamesMatch(requested, candidate);
 
+    internal static bool NamesMatchOcrTolerant(string requested, string candidate) =>
+        WhatsAppChatNameRules.ChatNamesMatch(requested, candidate) ||
+        WhatsAppChatNameRules.OcrLikelyMatches(requested, candidate);
+
     internal static bool ConversationHeaderMatches(
         OcrExtractionResult ocr,
         int windowWidth,
@@ -1425,7 +1468,7 @@ internal static class WhatsAppUnreadChatListParser
             return false;
 
         var header = TryParseConversationHeader(ocr.Lines, windowWidth, windowHeight);
-        return !string.IsNullOrWhiteSpace(header) && NamesMatch(chatName, header);
+        return !string.IsNullOrWhiteSpace(header) && NamesMatchOcrTolerant(chatName, header);
     }
 
     /// <summary>
@@ -1462,7 +1505,7 @@ internal static class WhatsAppUnreadChatListParser
             if (!IsLikelyChatName(name) && !IsLikelyHeaderName(name))
                 continue;
 
-            if (NamesMatch(chatName, name))
+            if (NamesMatchOcrTolerant(chatName, name))
                 return true;
         }
 

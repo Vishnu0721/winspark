@@ -344,8 +344,8 @@ public sealed class WhatsAppSendPipelineExecutor
             traceBuilder,
             draftInserted: true,
             enterDelivered: true,
-            messageAppeared: true,
-            verified: true,
+            messageAppeared: false,
+            verified: false,
             "Sent via FetchRelay paste+Enter");
     }
 

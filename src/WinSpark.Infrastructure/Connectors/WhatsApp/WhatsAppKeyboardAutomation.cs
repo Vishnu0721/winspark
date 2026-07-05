@@ -94,6 +94,18 @@ internal static class WhatsAppKeyboardAutomation
     }
 
     /// <summary>
+    /// Move focus from search box to the open conversation without clicking message bubbles/URLs.
+    /// </summary>
+    public static void DismissSearchPanel(long windowHandle)
+    {
+        if (!FocusWindow(windowHandle))
+            return;
+
+        WhatsAppLayoutClickHelper.TryClickRightPaneHeaderSafe(windowHandle);
+        Thread.Sleep(150);
+    }
+
+    /// <summary>
     /// Fetch-Webhook only: focus compose once, paste, Enter — no overlay dismiss or repeated clicks.
     /// </summary>
     public static bool TrySendFetchRelayMessage(long windowHandle, string text)
@@ -104,10 +116,20 @@ internal static class WhatsAppKeyboardAutomation
         if (!WhatsAppForegroundHelper.TryEnsureWhatsAppForegroundSync(windowHandle, 5))
             return false;
 
-        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
-        Thread.Sleep(250);
-        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
+        WhatsAppKeyboardAutomation.DismissSearchPanel(windowHandle);
         Thread.Sleep(200);
+        WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 2000);
+        WhatsAppKeyboardAutomation.FocusComposeAreaForFetchRelay(windowHandle);
+
+        if (!WhatsAppConversationStateHelper.HasVisibleComposeInput(windowHandle))
+        {
+            Thread.Sleep(250);
+            WhatsAppLayoutClickHelper.TryClickComposeInputSafe(windowHandle);
+            Thread.Sleep(200);
+            WhatsAppLayoutClickHelper.TryClickComposeInputSafe(windowHandle);
+            Thread.Sleep(200);
+            WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 1500);
+        }
 
         if (!WhatsAppForegroundHelper.TryEnsureWhatsAppForegroundSync(windowHandle, 3))
             return false;
@@ -155,10 +177,8 @@ internal static class WhatsAppKeyboardAutomation
         if (!FocusWindow(windowHandle))
             return false;
 
-        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
+        WhatsAppLayoutClickHelper.TryClickComposeInputSafe(windowHandle);
         Thread.Sleep(180);
-        WhatsAppLayoutClickHelper.TryClickRegionCenter(windowHandle, "ComposeArea");
-        Thread.Sleep(120);
         return true;
     }
 
@@ -276,9 +296,38 @@ internal static class WhatsAppKeyboardAutomation
         SendChord(WindowActionNativeMethods.VK_CONTROL, 0x46);
     }
 
+    /// <summary>
+    /// Return the sidebar to the full chat list: focus the search box, clear any query.
+    /// An empty search box makes WhatsApp show the full recents list (not filtered results).
+    /// Never sends Escape at the window level (that could close an open chat).
+    /// </summary>
+    public static void ClearSearchToFullChatList(long windowHandle)
+    {
+        if (!FocusWindow(windowHandle))
+            return;
+
+        // Ctrl+F reliably focuses the search box regardless of current focus.
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x46);
+        Thread.Sleep(180);
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x41); // select all in search box
+        Thread.Sleep(80);
+        SendVirtualKey(0x2E); // Delete — empties the query, restoring the full list
+        Thread.Sleep(120);
+        // Escape while the search box is focused clears/exits search focus without
+        // closing a conversation; the sidebar now shows the full chat list.
+        SendVirtualKey(VkEscape);
+        Thread.Sleep(200);
+    }
+
     internal static bool SendUnicodeTextPublic(string text) => SendUnicodeText(text);
 
     internal static void SendVirtualKeyPublic(ushort virtualKey) => SendVirtualKey(virtualKey);
+
+    /// <summary>Ctrl+V — paste clipboard into the focused control.</summary>
+    internal static void SendPastePublic() => SendChord(WindowActionNativeMethods.VK_CONTROL, 0x56);
+
+    /// <summary>Ctrl+C — copy the current selection to the clipboard.</summary>
+    internal static void SendCopyPublic() => SendChord(WindowActionNativeMethods.VK_CONTROL, 0x43);
 
     private static string GetWindowTitle(long windowHandle)
     {

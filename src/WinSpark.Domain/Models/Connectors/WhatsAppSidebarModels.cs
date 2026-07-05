@@ -27,6 +27,10 @@ public sealed class WhatsAppChatSwitchResult
     public string Strategy { get; init; } = string.Empty;
     public string? FailureReason { get; init; }
     public string ActiveConversationTitle { get; init; } = string.Empty;
+
+    /// <summary>Screen coords of the sidebar/search row that was clicked to open the chat (0 when unknown, e.g. typed search).</summary>
+    public int ClickScreenX { get; init; }
+    public int ClickScreenY { get; init; }
 }
 
 /// <summary>
@@ -50,6 +54,8 @@ public sealed class WhatsAppChatSwitchOptions
     public bool SuppressForegroundRestore { get; init; }
     /// <summary>Fetch-Webhook: header crop verify only — no scroll or full-window OCR during switch.</summary>
     public bool MinimalVerification { get; init; }
+    /// <summary>Verify/send gate: do not report success until the message compose box is visible.</summary>
+    public bool RequireComposeReady { get; init; }
 
     public bool HasTrustedClickCoords => TrustedClickScreenX > 0 && TrustedClickScreenY > 0;
 }

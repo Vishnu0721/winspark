@@ -120,6 +120,8 @@ internal static class WhatsAppForegroundHelper
                         WindowActionNativeMethods.SetForegroundWindow(new IntPtr(alternate));
                         WindowActionNativeMethods.BringWindowToTop(new IntPtr(alternate));
                     }
+
+                    TapMenuKeyForForeground();
                 }
                 finally
                 {
@@ -346,5 +348,38 @@ internal static class WhatsAppForegroundHelper
             return false;
 
         return TryRestoreForeground(handle.ToInt64());
+    }
+
+    /// <summary>Win11: phantom Alt tap helps SetForegroundWindow succeed for automation clicks.</summary>
+    private static void TapMenuKeyForForeground()
+    {
+        var inputs = new[]
+        {
+            new WindowActionNativeMethods.INPUT
+            {
+                Type = WindowActionNativeMethods.INPUT_KEYBOARD,
+                Data = new WindowActionNativeMethods.InputUnion
+                {
+                    Keyboard = new WindowActionNativeMethods.KEYBDINPUT
+                    {
+                        wVk = WindowActionNativeMethods.VK_MENU
+                    }
+                }
+            },
+            new WindowActionNativeMethods.INPUT
+            {
+                Type = WindowActionNativeMethods.INPUT_KEYBOARD,
+                Data = new WindowActionNativeMethods.InputUnion
+                {
+                    Keyboard = new WindowActionNativeMethods.KEYBDINPUT
+                    {
+                        wVk = WindowActionNativeMethods.VK_MENU,
+                        dwFlags = WindowActionNativeMethods.KEYEVENTF_KEYUP
+                    }
+                }
+            }
+        };
+
+        _ = WindowActionNativeMethods.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<WindowActionNativeMethods.INPUT>());
     }
 }

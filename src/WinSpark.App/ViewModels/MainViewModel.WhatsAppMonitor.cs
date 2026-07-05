@@ -111,7 +111,22 @@ public partial class MainViewModel
             FetchTestGroupName = value.Trim();
 
         ResetChatBindingVerification();
+        ResetWebhookVerification();
+        DisableMonitoringUntilReVerified(
+            "Chat name changed — verify chat ✓ and webhook ✓, then enable monitoring.");
         OnPropertyChanged(nameof(CanStartMonitoring));
+    }
+
+    private void DisableMonitoringUntilReVerified(string statusMessage)
+    {
+        if (_isHydratingFetchRelay || !IsWhatsAppFetchRelayEnabled)
+            return;
+
+        _suppressRelayToggle = true;
+        IsWhatsAppFetchRelayEnabled = false;
+        _suppressRelayToggle = false;
+        WhatsAppFetchRelayStatus = statusMessage;
+        _ = ApplyFetchRelayEnabledAsync(false);
     }
 
     partial void OnNewFetchUrlChanged(string value)
@@ -164,18 +179,29 @@ public partial class MainViewModel
         }
 
         IsVerifyingChatBinding = true;
-        ChatBindingVerifyDetail = $"Verifying chat '{chatName}' in WhatsApp sidebar…";
+        ChatBindingVerifyDetail = $"Opening '{chatName}' in WhatsApp — waiting for search and compose…";
         _whatsAppFetchRelayService.SuspendPolling();
         try
         {
-            var result = await _whatsAppGroupSender.ResolveGroupBindingAsync(chatName).ConfigureAwait(true);
+            var trustedX = 0;
+            var trustedY = 0;
+            if (SelectedWhatsAppChat is not null &&
+                string.Equals(SelectedWhatsAppChat.ChatName, chatName, StringComparison.OrdinalIgnoreCase))
+            {
+                trustedX = SelectedWhatsAppChat.ClickScreenX;
+                trustedY = SelectedWhatsAppChat.ClickScreenY;
+            }
+
+            var result = await _whatsAppGroupSender
+                .ResolveGroupBindingAsync(chatName, trustedX, trustedY)
+                .ConfigureAwait(true);
             await _dispatcher.InvokeAsync(() =>
             {
                 if (result.Success)
                 {
                     IsChatBindingVerified = true;
                     ChatBindingVerifyDetail =
-                        $"Bound to '{result.MatchedChatName}' at ({result.ClickScreenX}, {result.ClickScreenY})";
+                        $"Compose ready — opened '{result.MatchedChatName}' ({result.Source})";
                     RecordMonitorActivity(chatName, "Verify chat", ChatBindingVerifyDetail);
                 }
                 else
@@ -183,6 +209,8 @@ public partial class MainViewModel
                     IsChatBindingVerified = false;
                     ChatBindingVerifyDetail = result.FailureReason;
                     RecordMonitorActivity(chatName, "Verify chat", $"Failed — {result.FailureReason}");
+                    DisableMonitoringUntilReVerified(
+                        "Chat verify failed — fix the binding, verify chat ✓ and webhook ✓, then enable monitoring.");
                 }
             });
         }
@@ -243,6 +271,8 @@ public partial class MainViewModel
                     IsWebhookVerified = false;
                     WebhookVerifyDetail = probe.Detail;
                     RecordMonitorActivity(chatName, "Verify webhook", $"Failed — {probe.Detail}");
+                    DisableMonitoringUntilReVerified(
+                        "Webhook verify failed — fix the URL, verify chat ✓ and webhook ✓, then enable monitoring.");
                 }
             });
         }

@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "id": "winspark.sample.notepad",
+    "name": "Sample Notepad Plugin",
+    "description": "Demonstrates event publishing, rule suggestions, and window analysis for Notepad.",
+    "author": "winSpark Team",
+    "publisher": "winSpark",
+    "category": "Sample",
+    "license": "MIT"
+  },
+  "version": {
+    "version": "1.0.0",
+    "minimumWinSparkVersion": "1.0.0",
+    "releasedAtUtc": "2026-06-08T00:00:00Z",
+    "releaseNotes": "Initial sample plugin for Phase-2 ecosystem preparation."
+  },
+  "compatibility": {
+    "minimumOsVersion": "10.0.19041",
+    "supportedArchitectures": ["x64", "arm64"],
+    "requiredDotNetVersion": "8.0",
+    "supportedProcessNames": ["notepad"],
+    "providedCapabilities": ["events", "rules", "window-analysis"]
+  },
+  "dependencies": [],
+  "assemblyFileName": "SampleNotepadPlugin.dll",
+  "entryTypeName": "WinSpark.Plugins.SampleNotepad.NotepadPlugin",
+  "tags": ["sample", "notepad", "documentation"]
+}

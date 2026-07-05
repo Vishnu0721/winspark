@@ -30,6 +30,15 @@ internal static class WhatsAppMouseHelper
         return TryClickScreen(screenX, screenY);
     }
 
+    public static bool TryDoubleClickWhatsAppWindow(long windowHandle, int screenX, int screenY)
+    {
+        if (!TryClickWhatsAppWindow(windowHandle, screenX, screenY))
+            return false;
+
+        Thread.Sleep(120);
+        return TryClickWhatsAppWindow(windowHandle, screenX, screenY);
+    }
+
     private static bool IsClickInsideWindow(long windowHandle, int screenX, int screenY)
     {
         var boundsHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);

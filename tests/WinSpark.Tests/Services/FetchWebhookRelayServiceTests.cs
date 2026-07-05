@@ -24,8 +24,12 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
     public FetchWebhookRelayServiceTests()
     {
         _groupSender
-            .Setup(s => s.ResolveGroupBindingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string name, CancellationToken _) =>
+            .Setup(s => s.ResolveGroupBindingAsync(
+                It.IsAny<string>(),
+                It.IsAny<int>(),
+                It.IsAny<int>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string name, int _, int _, CancellationToken _) =>
                 WhatsAppGroupBindingResolveResult.Resolved(name, name, 100, 200, "test"));
         _dbPath = Path.Combine(Path.GetTempPath(), $"winspark-fetch-{Guid.NewGuid():N}.db");
         _factory = new SqliteConnectionFactory(_dbPath);
@@ -87,14 +91,9 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
         await service.ProcessTickAsync();
         Assert.Equal(2, attempts);
 
-        msg = (await _repository.GetRecentMessagesAsync()).First();
-        await _repository.UpdateMessageAsync(msg with { NextRetryUtc = DateTime.UtcNow.AddSeconds(-1) });
-        await service.ProcessTickAsync();
-        Assert.Equal(3, attempts);
-
         var final = (await _repository.GetRecentMessagesAsync()).First();
         Assert.Equal(WhatsAppFetchRelayMessageState.Failed, final.State);
-        Assert.Equal(3, final.AttemptCount);
+        Assert.Equal(2, final.AttemptCount);
     }
 
     [Fact]
@@ -275,9 +274,9 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
             });
 
         var service = CreateService();
-        var g1 = await SeedBindingAsync("winspark", "http://localhost/webhook/winspark");
-        var g2 = await SeedBindingAsync("Infosys", "http://localhost/webhook/infosys");
-        var g3 = await SeedBindingAsync("Novus Tech Group", "http://localhost/webhook/novus");
+        var g1 = await SeedBindingAsync("winspark", "http://example.com/webhook/winspark");
+        var g2 = await SeedBindingAsync("Infosys", "http://example.com/webhook/infosys");
+        var g3 = await SeedBindingAsync("Novus Tech Group", "http://example.com/webhook/novus");
         await EnableRelayAsync(service);
         await service.PauseBindingAsync(g2.BindingId);
         _apiClient.Invocations.Clear();
@@ -285,9 +284,9 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
         await service.TriggerPollNowAsync();
 
         Assert.Equal(2, calls.Count);
-        Assert.Contains(FetchWebhookDefaults.MockUrlForGroup("winspark"), calls);
-        Assert.Contains(FetchWebhookDefaults.MockUrlForGroup("Novus Tech Group"), calls);
-        Assert.DoesNotContain(FetchWebhookDefaults.MockUrlForGroup("Infosys"), calls);
+        Assert.Contains("http://example.com/webhook/winspark", calls);
+        Assert.Contains("http://example.com/webhook/novus", calls);
+        Assert.DoesNotContain("http://example.com/webhook/infosys", calls);
     }
 
     [Fact]
@@ -301,8 +300,8 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
             .ReturnsAsync(WhatsAppGroupSendResult.Succeeded("sent-verified", true, true));
 
         var service = CreateService();
-        var g1 = await SeedBindingAsync("winspark", "http://localhost/a");
-        var g2 = await SeedBindingAsync("Infosys", "http://localhost/b");
+        var g1 = await SeedBindingAsync("winspark", "http://example.com/webhook/a");
+        var g2 = await SeedBindingAsync("Infosys", "http://example.com/webhook/b");
         await EnableRelayAsync(service);
         await service.PauseBindingAsync(g1.BindingId);
         await service.PauseBindingAsync(g2.BindingId);
@@ -311,10 +310,10 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
         await service.ResumeBindingAsync(g2.BindingId);
 
         _apiClient.Verify(
-            a => a.FetchAsync("http://localhost/b", It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            a => a.FetchAsync("http://example.com/webhook/b", It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _apiClient.Verify(
-            a => a.FetchAsync("http://localhost/a", It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            a => a.FetchAsync("http://example.com/webhook/a", It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

@@ -88,6 +88,13 @@ public sealed class WhatsAppFetchLocalMockServer : IDisposable
     public int GetQueuedCount(string groupName) =>
         _queues.TryGetValue(NormalizeGroup(groupName), out var q) ? q.Count : 0;
 
+    /// <summary>In-process dequeue for localhost poll — avoids HTTP loopback missing the in-memory queue.</summary>
+    public string? TryDequeueMessage(string groupName)
+    {
+        var msg = DequeueForGroup(groupName);
+        return string.IsNullOrWhiteSpace(msg) ? null : msg;
+    }
+
     public int TotalQueuedCount() => _queues.Values.Sum(q => q.Count);
 
     public void InjectMessage(string groupName, string message)

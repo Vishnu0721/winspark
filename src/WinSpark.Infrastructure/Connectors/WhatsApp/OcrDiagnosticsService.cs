@@ -1,6 +1,7 @@
 using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Vision;
 using WinSpark.Domain.Models.Connectors;
+using WinSpark.Infrastructure.Connectors.WhatsApp;
 using WinSpark.Infrastructure.Services.WhatsApp;
 
 namespace WinSpark.Infrastructure.Connectors.WhatsApp;
@@ -21,15 +22,30 @@ public sealed class OcrDiagnosticsService : IOcrDiagnosticsService
     public async Task<OcrDiagnosticsResult> CaptureAsync(long windowHandle, CancellationToken cancellationToken = default)
     {
         windowHandle = WhatsAppCaptureHandleResolver.Resolve(windowHandle);
-        var capture = await _capture.CaptureWindowAsync(windowHandle, cancellationToken).ConfigureAwait(false);
-        if (capture.ImageBytes.Length == 0)
-            return new OcrDiagnosticsResult { Success = false, Message = "Capture failed — window may be minimized" };
+        if (windowHandle <= 0)
+            return new OcrDiagnosticsResult { Success = false, Message = "WhatsApp window not found" };
+
+        // WebView2 content is blank via PrintWindow — must screen-capture after brief foreground.
+        var boundsHandle = WhatsAppCaptureHandleResolver.ResolveCaptureBoundsHandle(windowHandle);
+        if (boundsHandle <= 0)
+            boundsHandle = windowHandle;
+
+        await WhatsAppForegroundHelper.EnsureWhatsAppForegroundAsync(boundsHandle, cancellationToken, maxAttempts: 4, settleDelayMs: 200)
+            .ConfigureAwait(false);
+        await Task.Delay(300, cancellationToken).ConfigureAwait(false);
+
+        var (imageBytes, _) = await WhatsAppSidebarCaptureHelper
+            .CaptureFullWindowScreenAsync(_capture, boundsHandle, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (imageBytes.Length == 0)
+            return new OcrDiagnosticsResult { Success = false, Message = "Screen capture failed — bring WhatsApp to foreground and try again" };
 
         return new OcrDiagnosticsResult
         {
             Success = true,
-            Message = $"Captured {capture.ImageBytes.Length} bytes at {capture.CapturedAtUtc:O}",
-            ImageBytes = capture.ImageBytes
+            Message = $"Screen-captured {imageBytes.Length} bytes at {DateTime.UtcNow:O}",
+            ImageBytes = imageBytes
         };
     }
 

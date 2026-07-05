@@ -16,6 +16,8 @@ public partial class MainViewModel
     [ObservableProperty] private string _whatsAppChatScanStatus = "Click Refresh chats to load WhatsApp threads.";
     [ObservableProperty] private bool _isRefreshingWhatsAppChats;
 
+    public bool WhatsAppChatListVisible => WhatsAppChatThreads.Count > 0;
+
     public ObservableCollection<UnreadChatItemViewModel> WhatsAppChatThreads { get; } = [];
 
     [RelayCommand(CanExecute = nameof(CanRefreshWhatsAppChats))]
@@ -55,29 +57,40 @@ public partial class MainViewModel
             }
 
             _pinnedWhatsAppOperationsHandle = handle;
-            var scan = await _whatsAppSidebarScanner
-                .ScanAsync(handle, requireForegroundCapture: true, token)
+            var pickable = await _whatsAppGroupSender
+                .ListPickableChatsAsync(token)
                 .ConfigureAwait(true);
 
-            if (token.IsCancellationRequested)
+            var threads = pickable
+                .Select(c => new UnreadChatItemViewModel
+                {
+                    ChatName = c.ChatName.Trim(),
+                    UnreadCount = c.UnreadCount,
+                    TimeDisplay = DateTime.Now.ToString("HH:mm"),
+                    ClickScreenX = c.ClickScreenX,
+                    ClickScreenY = c.ClickScreenY
+                })
+                .ToList();
+
+            if (threads.Count == 0)
             {
-                await _dispatcher.InvokeAsync(() =>
-                    WhatsAppChatScanStatus = "Scan timed out — keep chat list visible and try again.");
-                return;
+                var scan = await _whatsAppSidebarScanner
+                    .ScanAsync(handle, requireForegroundCapture: true, token)
+                    .ConfigureAwait(true);
+                threads = BuildAllChatThreadsFromScan(scan);
             }
 
-            var threads = BuildAllChatThreadsFromScan(scan);
             await _dispatcher.InvokeAsync(() =>
             {
                 WhatsAppChatThreads.Clear();
                 foreach (var thread in threads)
                     WhatsAppChatThreads.Add(thread);
 
-                WhatsAppChatScanStatus = threads.Count > 0
-                    ? $"Found {threads.Count} chat(s) — select one, then Verify binding."
-                    : string.IsNullOrWhiteSpace(scan.FailureReason)
-                        ? "No chats found — open WhatsApp chat list and try again."
-                        : scan.FailureReason;
+                OnPropertyChanged(nameof(WhatsAppChatListVisible));
+
+            WhatsAppChatScanStatus = threads.Count > 0
+                    ? $"Found {threads.Count} visible chat(s) — select one or type a name, then Verify binding."
+                    : "No chats found — open WhatsApp on the Chats tab (full list visible) and Refresh again.";
 
                 if (SelectedWhatsAppChat is null && threads.Count > 0)
                     SelectedWhatsAppChat = threads[0];
@@ -147,7 +160,7 @@ public partial class MainViewModel
 
     private static List<UnreadChatItemViewModel> BuildAllChatThreadsFromScan(WhatsAppSidebarScanResult scan) =>
         scan.Chats
-            .Where(c => WhatsAppChatNameRules.IsLikelyChatName(c.ChatName))
+            .Where(c => WhatsAppChatNameRules.IsPickableChatName(c.ChatName))
             .GroupBy(c => c.ChatName.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {

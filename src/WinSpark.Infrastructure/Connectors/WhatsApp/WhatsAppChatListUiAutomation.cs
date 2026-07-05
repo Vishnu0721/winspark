@@ -142,8 +142,7 @@ internal static class WhatsAppChatListUiAutomation
                     continue;
 
                 var (clickX, clickY) = GetSearchResultClickPoint(rect);
-                var activated = TryActivateListItem(item);
-                best = new SearchResultRow(parsed.ChatName, clickX, clickY, activated);
+                best = new SearchResultRow(parsed.ChatName, clickX, clickY, ActivatedViaUia: false);
                 bestScore = score;
 
                 if (string.Equals(parsed.ChatName.Trim(), expectedGroupName.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -162,6 +161,150 @@ internal static class WhatsAppChatListUiAutomation
 
         }
 
+    }
+
+
+
+    /// <summary>
+    /// Opens the matching Chats search row — invoke, click+Enter, double-click until compose appears.
+    /// </summary>
+    internal static bool TryOpenSearchResultRow(long windowHandle, double minScreenY, string expectedGroupName)
+    {
+        if (windowHandle <= 0 || string.IsNullOrWhiteSpace(expectedGroupName))
+            return false;
+
+        if (!TryFindBestSearchResultListItem(windowHandle, minScreenY, expectedGroupName, out var item, out var clickX, out var clickY))
+            return false;
+
+        if (!WhatsAppKeyboardAutomation.FocusWindow(windowHandle))
+            return false;
+
+        if (TryActivateListItem(item) &&
+            WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 1800))
+        {
+            return true;
+        }
+
+        if (TrySelectSearchListItem(item))
+        {
+            WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x0D);
+            if (WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 1800))
+                return true;
+        }
+
+        if (WhatsAppMouseHelper.TryClickWhatsAppWindow(windowHandle, clickX, clickY))
+        {
+            Thread.Sleep(200);
+            WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x0D);
+            if (WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 2000))
+                return true;
+        }
+
+        if (WhatsAppMouseHelper.TryDoubleClickWhatsAppWindow(windowHandle, clickX, clickY) &&
+            WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 2500))
+        {
+            return true;
+        }
+
+        WhatsAppKeyboardAutomation.SendVirtualKeyPublic(0x0D);
+        return WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 2500);
+    }
+
+
+
+    private static bool TryFindBestSearchResultListItem(
+        long windowHandle,
+        double minScreenY,
+        string expectedGroupName,
+        out AutomationElement item,
+        out int clickX,
+        out int clickY)
+    {
+        item = null!;
+        clickX = 0;
+        clickY = 0;
+
+        try
+        {
+            var root = AutomationElement.FromHandle(new IntPtr(windowHandle));
+            if (root is null)
+                return false;
+
+            var windowRect = SafeRect(root);
+            if (windowRect.Width <= 0 || windowRect.Height <= 0)
+                return false;
+
+            var messagesSectionMinY = FindSearchMessagesSectionMinY(root, windowRect, minScreenY);
+            var listItems = FindSearchResultListItems(root, windowRect, minScreenY)
+                .Where(candidate =>
+                {
+                    var rect = SafeRect(candidate);
+                    return messagesSectionMinY <= 0 || rect.Y + 2 < messagesSectionMinY - 8;
+                })
+                .ToList();
+
+            AutomationElement? bestItem = null;
+            var bestScore = 0d;
+            var bestClickX = 0;
+            var bestClickY = 0;
+
+            foreach (var candidate in listItems)
+            {
+                var rect = SafeRect(candidate);
+                if (!IsSearchResultRowShape(rect, minScreenY))
+                    continue;
+
+                var parsed = TryParseListItem(candidate, windowRect, requireUnreadBadge: false);
+                if (parsed is null || IsSearchUiNoise(parsed.ChatName))
+                    continue;
+
+                if (!NamesMatchSearchResult(expectedGroupName, parsed.ChatName))
+                    continue;
+
+                var score = VisualChatDetector.ChatNameMatchConfidence(parsed.ChatName, expectedGroupName);
+                if (score < bestScore)
+                    continue;
+
+                var point = GetSearchResultClickPoint(rect);
+                bestItem = candidate;
+                bestScore = score;
+                bestClickX = point.X;
+                bestClickY = point.Y;
+
+                if (string.Equals(parsed.ChatName.Trim(), expectedGroupName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    break;
+            }
+
+            if (bestItem is null)
+                return false;
+
+            item = bestItem;
+            clickX = bestClickX;
+            clickY = bestClickY;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+
+
+    private static bool TrySelectSearchListItem(AutomationElement item)
+    {
+        try
+        {
+            if (item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selectPattern) &&
+                selectPattern is SelectionItemPattern selection)
+            {
+                selection.Select();
+                return true;
+            }
+        }
+        catch { /* WebView may reject patterns */ }
+
+        return false;
     }
 
 

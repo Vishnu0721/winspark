@@ -1,0 +1,82 @@
+using WinSpark.Domain.Models.Connectors;
+using WinSpark.Domain.Utilities;
+
+namespace WinSpark.Tests.Services;
+
+public sealed class WhatsAppFetchSendOutcomeTests
+{
+    [Fact]
+    public void ResolvePostPasteOutcome_InconclusiveOcrYieldsUnknownNotDelivered()
+    {
+        var outcome = WhatsAppFetchSendOutcomeRules.ResolvePostPasteOutcome(
+            pasteAttempted: true,
+            enterDelivered: true,
+            wrongChatDetected: false,
+            positiveDeliveryEvidence: false);
+
+        Assert.Equal(WhatsAppSendOutcome.Unknown, outcome);
+        Assert.NotEqual(WhatsAppSendOutcome.Delivered, outcome);
+    }
+
+    [Fact]
+    public void ResolvePostPasteOutcome_PositiveEvidenceYieldsDelivered()
+    {
+        var outcome = WhatsAppFetchSendOutcomeRules.ResolvePostPasteOutcome(
+            pasteAttempted: true,
+            enterDelivered: true,
+            wrongChatDetected: false,
+            positiveDeliveryEvidence: true);
+
+        Assert.Equal(WhatsAppSendOutcome.Delivered, outcome);
+        Assert.True(WhatsAppGroupSendResult.Delivered("ok").Verified);
+    }
+
+    [Fact]
+    public void IsNoUsableChatState_ArchivedOrNoComposeYieldsFailureState()
+    {
+        Assert.True(WhatsAppFetchSendOutcomeRules.IsNoUsableChatState(
+            emptyWelcomeUntargeted: false,
+            archivedOrTransitional: true,
+            composeNeverAvailable: false));
+
+        Assert.True(WhatsAppFetchSendOutcomeRules.IsNoUsableChatState(
+            emptyWelcomeUntargeted: false,
+            archivedOrTransitional: false,
+            composeNeverAvailable: true));
+
+        Assert.True(WhatsAppFetchSendOutcomeRules.IsNoUsableChatState(
+            emptyWelcomeUntargeted: true,
+            archivedOrTransitional: false,
+            composeNeverAvailable: false));
+    }
+
+    [Fact]
+    public void ShouldFallBackToFullNavigation_WhenStaleSessionHeaderMismatch()
+    {
+        Assert.True(WhatsAppFetchSendOutcomeRules.ShouldFallBackToFullNavigation(headerConfirmedBeforePaste: false));
+        Assert.False(WhatsAppFetchSendOutcomeRules.ShouldFallBackToFullNavigation(headerConfirmedBeforePaste: true));
+    }
+
+    [Theory]
+    [InlineData(WhatsAppSendOutcome.Delivered, "Delivered and verified in chat")]
+    [InlineData(WhatsAppSendOutcome.Unknown, "Sent — delivery unconfirmed")]
+    [InlineData(WhatsAppSendOutcome.Failed, "Failed — no chat")]
+    public void ActivityLogMessage_NeverMapsUnknownToVerified(WhatsAppSendOutcome outcome, string expectedFragment)
+    {
+        var message = WhatsAppFetchSendOutcomeRules.ActivityLogMessage(
+            outcome,
+            outcome == WhatsAppSendOutcome.Failed ? "no chat" : string.Empty);
+
+        Assert.Contains(expectedFragment, message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sent and verified", message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void WhatsAppGroupSendResult_UnknownIsNotVerified()
+    {
+        var result = WhatsAppGroupSendResult.Unknown("paste ok");
+        Assert.True(result.Success);
+        Assert.False(result.Verified);
+        Assert.Equal(WhatsAppSendOutcome.Unknown, result.Outcome);
+    }
+}

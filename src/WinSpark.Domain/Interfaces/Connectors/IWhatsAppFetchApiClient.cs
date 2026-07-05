@@ -14,6 +14,8 @@ public interface IWhatsAppGroupSender
 {
     Task<WhatsAppGroupBindingResolveResult> ResolveGroupBindingAsync(
         string groupName,
+        int trustedClickScreenX = 0,
+        int trustedClickScreenY = 0,
         CancellationToken cancellationToken = default);
 
     Task<WhatsAppGroupSendResult> SendToGroupAsync(
@@ -30,4 +32,8 @@ public interface IWhatsAppGroupSender
 
     /// <summary>True when a sidebar/search binding is already cached for this group.</summary>
     bool HasCachedGroupBinding(string groupName);
+
+    /// <summary>Recent chats for the picker (UIA grid first, OCR sidebar fallback).</summary>
+    Task<IReadOnlyList<WhatsAppSidebarChatInfo>> ListPickableChatsAsync(
+        CancellationToken cancellationToken = default);
 }

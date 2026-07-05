@@ -8,6 +8,7 @@ using WinSpark.Domain.Interfaces.EventBus;
 using WinSpark.Domain.Interfaces.Repositories;
 using WinSpark.Domain.Interfaces.Services;
 using WinSpark.Infrastructure.Connectors;
+using WinSpark.Infrastructure.Connectors.WhatsApp;
 using WinSpark.Infrastructure.Automation;
 using WinSpark.Infrastructure.Automation.BuiltIn;
 using WinSpark.Infrastructure.Data;
@@ -134,6 +135,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<WhatsAppFetchApiClient>();
         services.TryAddSingleton<Domain.Interfaces.Services.IWhatsAppMonitorActivityService, WhatsAppMonitorActivityService>();
         services.TryAddSingleton<WhatsAppFetchLocalMockServer>();
+        services.TryAddSingleton<WhatsAppChatNavigationService>();
+        services.TryAddSingleton<WhatsAppReliableChatAutomation>();
         services.TryAddSingleton<IWhatsAppGroupSender, WhatsAppGroupSender>();
         services.TryAddSingleton<WhatsAppGroupSender>();
         services.TryAddSingleton<FetchWebhookBindingScheduler>();

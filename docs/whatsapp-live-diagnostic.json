@@ -1,21 +1,15 @@
 {
-  "ranAtUtc": "2026-07-03T10:41:26.6266955Z",
+  "ranAtUtc": "2026-07-05T07:31:48.4462834Z",
   "whatsAppRunning": true,
-  "mainWindowTitle": "(1) WhatsApp",
-  "agentContext": "WhatsApp: 1 unread in \u0027WhatsApp\u0027.",
+  "mainWindowTitle": "WhatsApp",
+  "agentContext": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
   "conversationTitle": "WhatsApp",
-  "unreadCount": 1,
-  "resolvedHandle": 198424,
-  "boundProcessName": "msedgewebview2",
+  "unreadCount": 0,
+  "resolvedHandle": 66964,
+  "boundProcessName": "WhatsApp.Root",
   "observationWindows": [
     {
-      "Handle": 198424,
-      "Title": "(1) WhatsApp",
-      "ProcessName": "msedgewebview2.exe",
-      "IsActive": false
-    },
-    {
-      "Handle": 133352,
+      "Handle": 66964,
       "Title": "WhatsApp",
       "ProcessName": "WhatsApp.Root.exe",
       "IsActive": false
@@ -23,12 +17,16 @@
   ],
   "sidebar": {
     "Success": true,
-    "UnreadChatCount": 1,
-    "Source": "TieredScan\u002BLeftPanelOCR\u002BGreenBadge\u002B1Chats",
+    "UnreadChatCount": 2,
+    "Source": "TieredScan\u002BLeftPanelOCR\u002BGreenBadge\u002B2Chats",
     "FailureReason": null,
     "chatNames": [
       {
-        "ChatName": "91 99125 59210",
+        "ChatName": "Infosys",
+        "UnreadCount": 1
+      },
+      {
+        "ChatName": "Prava Ilika",
         "UnreadCount": 1
       }
     ]

@@ -41,6 +41,20 @@ public static class WhatsAppConversationStateHelper
         }
     }
 
+    public static bool WaitForVisibleComposeInput(long windowHandle, int timeoutMs = 4000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (HasVisibleComposeInput(windowHandle))
+                return true;
+
+            Thread.Sleep(150);
+        }
+
+        return false;
+    }
+
     public static bool IsSendableConversationOpen(long windowHandle, string expectedChatName)
     {
         var active = GetActiveConversationTitle(windowHandle);

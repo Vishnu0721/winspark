@@ -361,6 +361,45 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         }
     }
 
+    private async Task<WhatsAppFetchApiResult> FetchPollPayloadAsync(
+        WhatsAppFetchBindingEntity binding,
+        CancellationToken cancellationToken)
+    {
+        if (IsLocalhostPollUrl(binding.FetchUrl))
+        {
+            var local = TryFetchFromLocalMock(binding.FetchUrl, binding.GroupName);
+            return local ?? WhatsAppFetchApiResult.Blank("local-queue-empty");
+        }
+
+        return await _apiClient.FetchAsync(binding.FetchUrl, binding.ApiKey, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private WhatsAppFetchApiResult? TryFetchFromLocalMock(string fetchUrl, string fallbackGroupName)
+    {
+        var groupName = ExtractGroupFromPollUrl(fetchUrl) ?? fallbackGroupName.Trim();
+        var body = _localMock.TryDequeueMessage(groupName);
+        if (string.IsNullOrWhiteSpace(body))
+            return null;
+
+        _logger.LogDebug("Local mock in-process dequeue for {Group} ({Length} chars)", groupName, body.Length);
+        return WhatsAppFetchApiClient.ParseBody(body);
+    }
+
+    private static string? ExtractGroupFromPollUrl(string fetchUrl)
+    {
+        if (!Uri.TryCreate(fetchUrl.Trim(), UriKind.Absolute, out var uri))
+            return null;
+
+        var path = uri.AbsolutePath.Trim('/');
+        const string prefix = "webhook/";
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var segment = path[prefix.Length..];
+        return string.IsNullOrWhiteSpace(segment) ? null : Uri.UnescapeDataString(segment);
+    }
+
     private async Task PollBindingFetchAsync(
         WhatsAppFetchBindingEntity binding,
         CancellationToken cancellationToken,
@@ -370,7 +409,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
 
         await _repository.IncrementBindingPollCountAsync(binding.BindingId, cancellationToken).ConfigureAwait(false);
 
-        var fetch = await _apiClient.FetchAsync(binding.FetchUrl, binding.ApiKey, cancellationToken).ConfigureAwait(false);
+        var fetch = await FetchPollPayloadAsync(binding, cancellationToken).ConfigureAwait(false);
         var now = DateTime.UtcNow;
 
         if (fetch.IsError)
@@ -558,10 +597,15 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             binding.BindingId, "sending", null, null, null, string.Empty, cancellationToken).ConfigureAwait(false);
         NotifyStatusChanged();
 
+        _monitorActivity.Record(
+            binding.GroupName,
+            "Send",
+            "Attempting delivery for queued message");
+
         var result = await _groupSender.SendToGroupAsync(binding.GroupName, message.MessageText, cancellationToken)
             .ConfigureAwait(false);
 
-        if (result.Success)
+        if (result.Outcome != WhatsAppSendOutcome.Failed)
         {
             var sentUtc = DateTime.UtcNow;
             await _repository.UpdateMessageAsync(sending with
@@ -574,7 +618,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             await _repository.IncrementBindingSentCountAsync(binding.BindingId, sentUtc, cancellationToken)
                 .ConfigureAwait(false);
 
-            var fetchState = result.Verified ? "sent-verified" : "sent-unverified";
+            var fetchState = WhatsAppFetchSendOutcomeRules.BindingFetchState(result.Outcome);
             await _repository.UpdateBindingStatusAsync(
                 binding.BindingId, fetchState, null, null, sentUtc, result.Status, cancellationToken).ConfigureAwait(false);
 
@@ -589,11 +633,12 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             _monitorActivity.Record(
                 binding.GroupName,
                 "Send",
-                result.Verified
-                    ? $"Sent and verified in chat"
-                    : $"Sent (unverified) — {result.Status}");
+                WhatsAppFetchSendOutcomeRules.ActivityLogMessage(result.Outcome, result.Status));
 
-            _logger.LogInformation("Fetch-Webhook sent message to {Group}", binding.GroupName);
+            _logger.LogInformation(
+                "Fetch-Webhook send outcome {Outcome} for {Group}",
+                result.Outcome,
+                binding.GroupName);
             NotifyStatusChanged();
             return;
         }

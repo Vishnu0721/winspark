@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "id": "winspark.sample.calculator",
+    "name": "Sample Calculator Plugin",
+    "description": "Demonstrates plugin lifecycle, UWP Calculator detection, and rule suggestions.",
+    "author": "winSpark Team",
+    "publisher": "winSpark",
+    "category": "Sample",
+    "license": "MIT"
+  },
+  "version": {
+    "version": "1.0.0",
+    "minimumWinSparkVersion": "1.0.0",
+    "releasedAtUtc": "2026-06-08T00:00:00Z",
+    "releaseNotes": "Demonstrates full plugin lifecycle for UWP-hosted Calculator."
+  },
+  "compatibility": {
+    "minimumOsVersion": "10.0.19041",
+    "supportedArchitectures": ["x64", "arm64"],
+    "requiredDotNetVersion": "8.0",
+    "supportedProcessNames": ["applicationframehost", "calculatorapp"],
+    "providedCapabilities": ["events", "rules", "lifecycle"]
+  },
+  "dependencies": [
+    {
+      "id": "winspark.pluginsdk",
+      "name": "WinSpark Plugin SDK",
+      "minimumVersion": "1.0.0",
+      "isOptional": false
+    }
+  ],
+  "assemblyFileName": "SampleCalculatorPlugin.dll",
+  "entryTypeName": "WinSpark.Plugins.SampleCalculator.CalculatorPlugin",
+  "tags": ["sample", "calculator", "uwp", "lifecycle"]
+}

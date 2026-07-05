@@ -3,17 +3,42 @@ namespace WinSpark.Domain.Models.Connectors;
 /// <summary>Result of delivering a message to a WhatsApp group (Fetch-Webhook).</summary>
 public sealed class WhatsAppGroupSendResult
 {
-    public bool Success { get; init; }
+    public WhatsAppSendOutcome Outcome { get; init; }
+
+    /// <summary>True when paste was attempted (Delivered or Unknown).</summary>
+    public bool Success => Outcome is WhatsAppSendOutcome.Delivered or WhatsAppSendOutcome.Unknown;
+
     public string FailureReason { get; init; } = string.Empty;
-    public bool Verified { get; init; }
-    public bool MessageAppeared { get; init; }
+
+    /// <summary>True only when delivery was positively confirmed.</summary>
+    public bool Verified => Outcome == WhatsAppSendOutcome.Delivered;
+
+    public bool MessageAppeared => Outcome == WhatsAppSendOutcome.Delivered;
+
     public string Status { get; init; } = string.Empty;
 
-    public static WhatsAppGroupSendResult Succeeded(string status, bool verified, bool appeared) =>
-        new() { Success = true, Status = status, Verified = verified, MessageAppeared = appeared };
+    public static WhatsAppGroupSendResult Delivered(string status) =>
+        new() { Outcome = WhatsAppSendOutcome.Delivered, Status = status };
+
+    public static WhatsAppGroupSendResult Unknown(string status) =>
+        new() { Outcome = WhatsAppSendOutcome.Unknown, Status = status };
 
     public static WhatsAppGroupSendResult Failed(string reason) =>
-        new() { Success = false, FailureReason = reason, Status = reason };
+        new()
+        {
+            Outcome = WhatsAppSendOutcome.Failed,
+            FailureReason = reason,
+            Status = reason
+        };
+
+    /// <summary>Backward-compatible factory for tests and callers.</summary>
+    public static WhatsAppGroupSendResult Succeeded(string status, bool verified, bool appeared)
+    {
+        if (verified && appeared)
+            return Delivered(status);
+
+        return Unknown(status);
+    }
 }
 
 /// <summary>Result of OCR-binding a Fetch-Webhook group to a visible sidebar chat row.</summary>
@@ -71,8 +96,8 @@ public static class FetchWebhookDefaults
     public const int MockPort = 5001;
     public const int MinPollIntervalSeconds = 3;
     public const int DefaultPollIntervalSeconds = 3;
-    public const int MaxSendAttempts = 3;
-    public const int RetryDelaySeconds = 30;
+    public const int MaxSendAttempts = 2;
+    public const int RetryDelaySeconds = 12;
 
     public static string MockUrlForGroup(string groupName)
     {

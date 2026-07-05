@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using WinSpark.AI.Agents.Communication;
 using WinSpark.Domain.Models.Connectors;
@@ -228,6 +229,13 @@ internal static class WhatsAppUiAutomation
     {
         var idx = windowTitle.IndexOf(" - WhatsApp", StringComparison.OrdinalIgnoreCase);
         var title = idx > 0 ? windowTitle[..idx].Trim() : windowTitle;
+
+        // WhatsApp Desktop's raw HWND title is "(3) WhatsApp" (unread badge + app name,
+        // no chat open) when there's no " - WhatsApp" suffix to strip above — without this,
+        // that app-level title survives extraction looking like a real chat name and gets
+        // misclassified as "a different chat is open" everywhere this title is compared.
+        title = Regex.Replace(title, @"^\(\d+\+?\)\s*", string.Empty).Trim();
+
         return string.IsNullOrWhiteSpace(title) ? "WhatsApp" : title;
     }
 

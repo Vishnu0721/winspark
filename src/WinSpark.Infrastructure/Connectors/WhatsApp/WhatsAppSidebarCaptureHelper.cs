@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Vision;
 using WinSpark.Domain.Models.Vision;
+using WinSpark.Domain.Utilities;
 using WinSpark.Infrastructure.Native;
 using WinSpark.Infrastructure.Services.WhatsApp;
 
@@ -74,6 +76,32 @@ internal static class WhatsAppSidebarCaptureHelper
 
     public static Task WaitForRenderAsync(CancellationToken cancellationToken) =>
         Task.Delay(RenderSettleMs, cancellationToken);
+
+    /// <summary>
+    /// Single shared check for "is the message area showing the empty welcome panel (no
+    /// conversation open)?" — previously duplicated verbatim in both WhatsAppChatSwitcher and
+    /// WhatsAppGroupSender, which risked the two independently drifting after a WhatsApp UI
+    /// change updated only one copy.
+    /// </summary>
+    public static async Task<bool> IsEmptyWelcomePanelAsync(
+        IWindowVisualCaptureService capture,
+        IOcrService ocr,
+        IWhatsAppVisualLayoutService layout,
+        long windowHandle,
+        CancellationToken cancellationToken)
+    {
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(windowHandle, out _, out var windowWidth, out var windowHeight))
+            return false;
+
+        var messageRegion = layout.GetRegion(windowWidth, windowHeight, "MessageArea");
+        var messageBytes = await CaptureRegionBestEffortAsync(capture, windowHandle, messageRegion, cancellationToken)
+            .ConfigureAwait(false);
+        if (messageBytes.Length == 0)
+            return false;
+
+        var messageOcr = await ocr.ExtractTextAsync(messageBytes, cancellationToken).ConfigureAwait(false);
+        return WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(messageOcr.Text);
+    }
 
     public static string SaveDiagnosticCapture(byte[] imageBytes, long windowHandle, string profileName)
     {

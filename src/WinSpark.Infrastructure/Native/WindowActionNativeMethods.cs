@@ -91,6 +91,7 @@ internal static class WindowActionNativeMethods
 
     public const ushort VK_RETURN = 0x0D;
     public const ushort VK_CONTROL = 0x11;
+    public const ushort VK_MENU = 0x12;
     public const ushort VK_END = 0x23;
 
     [DllImport("user32.dll", SetLastError = true)]

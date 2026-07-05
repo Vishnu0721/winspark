@@ -96,7 +96,18 @@
                 <ListBox ItemsSource="{Binding WhatsAppChatThreads}"
                          DisplayMemberPath="ChatName"
                          SelectedItem="{Binding SelectedWhatsAppChat, Mode=TwoWay}"
-                         MaxHeight="140" Margin="0,0,0,8"/>
+                         MaxHeight="140" Margin="0,0,0,8">
+                    <ListBox.Style>
+                        <Style TargetType="ListBox">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding WhatsAppChatListVisible}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.Style>
+                </ListBox>
                 <Grid Margin="0,0,0,4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>

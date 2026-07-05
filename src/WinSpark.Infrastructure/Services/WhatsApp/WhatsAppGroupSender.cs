@@ -30,8 +30,21 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
     private readonly IOcrService _ocr;
     private readonly IWhatsAppVisualLayoutService _layout;
     private readonly WhatsAppSendPipelineExecutor _sendPipeline;
+    private readonly WhatsAppChatNavigationService _chatNavigation;
+    private readonly WhatsAppReliableChatAutomation _reliable;
     private readonly ILogger<WhatsAppGroupSender> _logger;
-    private string? _lastResolveFailureDetail;
+    private string? _lastReopenFailureDetail;
+
+    /// <summary>
+    /// THE single "is the target chat open?" decision. Verify, send, session fast-path and
+    /// the pre/post-paste guards all route through this so every layer agrees. See
+    /// <see cref="WhatsAppConversationGate"/> for the one rule.
+    /// </summary>
+    private Task<WhatsAppConversationGateResult> EvaluateGateAsync(
+        long handle,
+        string groupName,
+        CancellationToken cancellationToken) =>
+        WhatsAppConversationGate.EvaluateAsync(handle, groupName, _capture, _ocr, _layout, cancellationToken);
 
     public WhatsAppGroupSender(
         IWhatsAppSidebarScanner sidebarScanner,
@@ -41,6 +54,8 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         IOcrService ocr,
         IWhatsAppVisualLayoutService layout,
         WhatsAppSendPipelineExecutor sendPipeline,
+        WhatsAppChatNavigationService chatNavigation,
+        WhatsAppReliableChatAutomation reliable,
         ILogger<WhatsAppGroupSender> logger)
     {
         _sidebarScanner = sidebarScanner;
@@ -50,11 +65,15 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         _ocr = ocr;
         _layout = layout;
         _sendPipeline = sendPipeline;
+        _chatNavigation = chatNavigation;
+        _reliable = reliable;
         _logger = logger;
     }
 
     public async Task<WhatsAppGroupBindingResolveResult> ResolveGroupBindingAsync(
         string groupName,
+        int trustedClickScreenX = 0,
+        int trustedClickScreenY = 0,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(groupName))
@@ -64,7 +83,25 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         var winSparkHandle = WhatsAppForegroundHelper.CaptureWinSparkRestoreHandle();
         try
         {
-            return await ResolveGroupBindingCoreAsync(groupName, cancellationToken).ConfigureAwait(false);
+            await _discoveryEngine.DiscoverAsync(cancellationToken).ConfigureAwait(false);
+
+            var handle = _sidebarScanner.ResolveWhatsAppHandle();
+            if (handle <= 0)
+                return WhatsAppGroupBindingResolveResult.Failed(groupName, "WhatsApp window not found.");
+
+            var result = await _reliable.OpenAndVerifyAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+            if (result.Success)
+            {
+                var matched = string.IsNullOrWhiteSpace(result.MatchedName) ? groupName : result.MatchedName;
+                StoreBinding(groupName, new BoundGroupTarget(
+                    matched, trustedClickScreenX, trustedClickScreenY, "Reliable", ChatOpenInSession: true));
+                _logger.LogInformation("[GroupSender] Verified '{Group}' via reliable engine", matched);
+                return WhatsAppGroupBindingResolveResult.Resolved(
+                    groupName, matched, trustedClickScreenX, trustedClickScreenY, "Reliable");
+            }
+
+            _logger.LogWarning("[GroupSender] Verify '{Group}' failed: {Reason}", groupName, result.Detail);
+            return WhatsAppGroupBindingResolveResult.Failed(groupName, result.Detail);
         }
         finally
         {
@@ -74,6 +111,8 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
 
     private async Task<WhatsAppGroupBindingResolveResult> ResolveGroupBindingCoreAsync(
         string groupName,
+        int trustedClickScreenX,
+        int trustedClickScreenY,
         CancellationToken cancellationToken)
     {
         await _discoveryEngine.DiscoverAsync(cancellationToken).ConfigureAwait(false);
@@ -82,48 +121,56 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (handle <= 0)
             return WhatsAppGroupBindingResolveResult.Failed(groupName, "WhatsApp window not found.");
 
-        if (!await WhatsAppForegroundHelper.EnsureWhatsAppForegroundAsync(handle, cancellationToken).ConfigureAwait(false))
-            return WhatsAppGroupBindingResolveResult.Failed(groupName, "Could not bring WhatsApp to foreground.");
+        _logger.LogInformation("[GroupSender] Verifying chat '{GroupName}' (conversation gate)", groupName);
 
-        _logger.LogInformation("[GroupSender] Resolving sidebar binding for group: {GroupName}", groupName);
-
-        _lastResolveFailureDetail = null;
-        var alreadyOpen = await TryBindIfGroupAlreadyOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-        if (alreadyOpen is not null)
+        // Fast path: the chat is already the one on screen.
+        var preOpen = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+        if (preOpen.IsTargetOpen)
         {
-            StoreBinding(groupName, alreadyOpen);
+            var target = new BoundGroupTarget(groupName, trustedClickScreenX, trustedClickScreenY, "AlreadyOpen", ChatOpenInSession: true);
+            StoreBinding(groupName, target);
             return WhatsAppGroupBindingResolveResult.Resolved(
-                groupName,
-                alreadyOpen.ChatName,
-                alreadyOpen.ClickScreenX,
-                alreadyOpen.ClickScreenY,
-                alreadyOpen.Source);
+                groupName, groupName, trustedClickScreenX, trustedClickScreenY, "AlreadyOpen");
         }
 
-        var match = await FindGroupInSidebarAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-        if (match is null)
+        // One open pass (search-first). The switcher opens fast; the gate is the sole
+        // authority on whether the target is really open — so verify never runs the
+        // multi-minute internal verification loop that used to fail on open chats.
+        var opened = await _chatNavigation
+            .OpenChatByNameAsync(
+                handle, groupName, trustedClickScreenX, trustedClickScreenY,
+                requireVerifiedOpen: false, cancellationToken)
+            .ConfigureAwait(false);
+
+        await Task.Delay(300, cancellationToken).ConfigureAwait(false);
+
+        // Binding must be certain: accept only a confirmed TargetOpen (never compose-only).
+        var confirmed = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+        if (!confirmed.IsTargetOpen)
         {
-            return WhatsAppGroupBindingResolveResult.Failed(
-                groupName,
-                _lastResolveFailureDetail ??
-                $"Group '{groupName}' not found. Use the exact name from WhatsApp, scroll until it is visible, or ensure search can find it.");
+            var reason = confirmed.IsWrongChat
+                ? $"A different chat is open ('{confirmed.ActiveChatName}') — could not open '{groupName}'."
+                : opened.FailureReason.Length > 0
+                    ? opened.FailureReason
+                    : WhatsAppChatOpenFailureMessages.CouldNotOpenThread(groupName);
+
+            _logger.LogWarning("[GroupSender] Verify '{Group}' failed: {Reason} (state={State})",
+                groupName, reason, confirmed.State);
+            return WhatsAppGroupBindingResolveResult.Failed(groupName, reason);
         }
 
-        StoreBinding(groupName, match);
-        _logger.LogInformation(
-            "[GroupSender] Bound '{Group}' → '{Match}' at {X},{Y} via {Source}",
-            groupName,
-            match.ChatName,
-            match.ClickScreenX,
-            match.ClickScreenY,
-            match.Source);
+        var matched = !string.IsNullOrWhiteSpace(opened.ChatName)
+            ? opened.ChatName
+            : confirmed.ActiveChatName ?? groupName;
 
-        return WhatsAppGroupBindingResolveResult.Resolved(
-            groupName,
-            match.ChatName,
-            match.ClickScreenX,
-            match.ClickScreenY,
-            match.Source);
+        var clickX = opened.ClickScreenX > 0 ? opened.ClickScreenX : trustedClickScreenX;
+        var clickY = opened.ClickScreenY > 0 ? opened.ClickScreenY : trustedClickScreenY;
+
+        StoreBinding(groupName, new BoundGroupTarget(matched, clickX, clickY, opened.Strategy, ChatOpenInSession: true));
+
+        _logger.LogInformation("[GroupSender] Verified '{Group}' open via {Strategy}", matched, opened.Strategy);
+
+        return WhatsAppGroupBindingResolveResult.Resolved(groupName, matched, clickX, clickY, opened.Strategy);
     }
 
     public async Task<WhatsAppGroupSendResult> SendToGroupAsync(
@@ -142,10 +189,23 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         await SendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var result = await SendToGroupCoreAsync(groupName, messageText, cancellationToken).ConfigureAwait(false);
-            if (result.Success)
-                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
-            return result;
+            await _discoveryEngine.DiscoverAsync(cancellationToken).ConfigureAwait(false);
+
+            var handle = _sidebarScanner.ResolveWhatsAppHandle();
+            if (handle <= 0)
+                return WhatsAppGroupSendResult.Failed("WhatsApp window not found.");
+
+            var sendResult = await SendToGroupCoreAsync(groupName, messageText, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (sendResult.Outcome != WhatsAppSendOutcome.Failed)
+            {
+                MarkChatOpenInSession(groupName);
+                return sendResult;
+            }
+
+            ClearChatOpenInSession(groupName);
+            return sendResult;
         }
         finally
         {
@@ -185,6 +245,19 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         !string.IsNullOrWhiteSpace(groupName) &&
         BoundGroups.ContainsKey(NormalizeGroupKey(groupName));
 
+    public async Task<IReadOnlyList<WhatsAppSidebarChatInfo>> ListPickableChatsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await _discoveryEngine.DiscoverAsync(cancellationToken).ConfigureAwait(false);
+        var handle = _sidebarScanner.ResolveWhatsAppHandle();
+        if (handle <= 0)
+            return [];
+
+        return await _chatNavigation
+            .ListAllVisibleChatsAsync(handle, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private async Task<WhatsAppGroupSendResult> SendToGroupCoreAsync(
         string groupName,
         string messageText,
@@ -199,107 +272,57 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (!await EnsureWhatsAppForegroundForSendAsync(handle, cancellationToken).ConfigureAwait(false))
             return WhatsAppGroupSendResult.Failed("Could not bring WhatsApp to foreground.");
 
-        if (IsChatOpenInSession(groupName))
-        {
-            if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
-            {
-                _logger.LogInformation("[GroupSender] '{Group}' wrong chat open — clearing session", groupName);
-                ClearChatOpenInSession(groupName);
-            }
-            else if (await IsChatReadyForFastSendAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
-            {
-                _logger.LogInformation("[GroupSender] '{Group}' open in session — paste+Enter only (no sidebar click)", groupName);
-                return await SendAfterNavigationAsync(handle, groupName, messageText, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                _logger.LogInformation("[GroupSender] '{Group}' session stale (chat closed) — reopening via sidebar", groupName);
-                ClearChatOpenInSession(groupName);
-            }
-        }
+        // Send contract (stable — do not bypass with session flags alone):
+        //   wrong chat  → reopen
+        //   gate/live OCR confirms target on screen → paste
+        //   chat list / welcome / inconclusive → reopen (reliable engine, same as verify)
+        var gate = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
 
-        if (await IsChatReadyForFastSendAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+        if (!gate.IsWrongChat &&
+            (gate.IsTargetOpen ||
+             await IsLiveTargetConversationOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false)))
         {
             MarkChatOpenInSession(groupName);
-            _logger.LogInformation("[GroupSender] '{Group}' already open — paste+Enter only (no sidebar click)", groupName);
-            return await SendAfterNavigationAsync(handle, groupName, messageText, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (IsChatOpenInSession(groupName))
-            ClearChatOpenInSession(groupName);
-
-        var target = await ResolveSidebarTargetAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-        if (target is null)
-        {
-            return WhatsAppGroupSendResult.Failed(
-                $"Group '{groupName}' not found in WhatsApp sidebar. Open Chats and scroll until '{groupName}' is visible.");
-        }
-
-        StoreBinding(groupName, target);
-        _logger.LogInformation(
-            "[GroupSender] Opening '{Group}' via {Source} at {X},{Y}",
-            groupName,
-            target.Source,
-            target.ClickScreenX,
-            target.ClickScreenY);
-
-        if (!WhatsAppKeyboardAutomation.FocusWindow(handle))
-            return WhatsAppGroupSendResult.Failed("Could not focus WhatsApp for sidebar click.");
-
-        if (!HasValidClickCoords(handle, target))
-        {
-            var opened = await _chatSwitcher.SwitchToChatAsync(
+            _logger.LogInformation(
+                "[GroupSender] '{Group}' paste+Enter ({Reason})",
                 groupName,
-                handle,
-                new WhatsAppChatSwitchOptions
-                {
-                    RequireVerifiedChatOpen = true,
-                    SuppressForegroundRestore = true
-                },
-                cancellationToken).ConfigureAwait(false);
-
-            if (!opened.Success)
-            {
-                return WhatsAppGroupSendResult.Failed(
-                    opened.FailureReason ?? $"Could not open '{groupName}' via WhatsApp search.");
-            }
+                gate.IsTargetOpen ? "gate confirmed" : "live screen confirmed");
+            var openResult = await SendAfterNavigationAsync(handle, groupName, messageText, cancellationToken)
+                .ConfigureAwait(false);
+            if (openResult.Outcome == WhatsAppSendOutcome.Delivered)
+                MarkChatOpenInSession(groupName);
+            else if (openResult.Outcome == WhatsAppSendOutcome.Failed)
+                ClearChatOpenInSession(groupName);
+            return openResult;
         }
-        else if (!WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, target.ClickScreenX, target.ClickScreenY))
+
+        // Not the target on screen — reopen exactly once (cached sidebar click, else one search).
+        _logger.LogInformation("[GroupSender] '{Group}' not open (state={State}) — single reopen before send",
+            groupName, gate.State);
+        ClearChatOpenInSession(groupName);
+
+        BoundGroups.TryGetValue(NormalizeGroupKey(groupName), out var preferredBinding);
+        var preferred = preferredBinding ?? new BoundGroupTarget(groupName, 0, 0, "VerifiedName");
+
+        if (!await TryEnsureTargetChatOpenAsync(handle, groupName, preferred, cancellationToken).ConfigureAwait(false))
         {
             return WhatsAppGroupSendResult.Failed(
-                $"Could not click '{groupName}' in sidebar at {target.ClickScreenX},{target.ClickScreenY}. Scroll until the group is visible.");
+                _lastReopenFailureDetail ?? WhatsAppChatOpenFailureMessages.CouldNotOpenThread(groupName));
         }
-
-        await Task.Delay(400, cancellationToken).ConfigureAwait(false);
-
-        if (!await EnsureWhatsAppForegroundForSendAsync(handle, cancellationToken).ConfigureAwait(false))
-            return WhatsAppGroupSendResult.Failed("WhatsApp lost focus after opening the group chat.");
 
         var result = await SendAfterNavigationAsync(handle, groupName, messageText, cancellationToken).ConfigureAwait(false);
-        if (result.Success)
+        if (result.Outcome == WhatsAppSendOutcome.Delivered)
             MarkChatOpenInSession(groupName);
+        else if (result.Outcome == WhatsAppSendOutcome.Failed)
+            ClearChatOpenInSession(groupName);
         return result;
     }
 
-    private static bool IsChatOpenInSession(string groupName) =>
-        BoundGroups.TryGetValue(NormalizeGroupKey(groupName), out var cached) && cached.ChatOpenInSession;
-
-    private async Task<BoundGroupTarget?> ResolveSidebarTargetAsync(
-        long handle,
-        string groupName,
-        CancellationToken cancellationToken)
-    {
-        if (BoundGroups.TryGetValue(NormalizeGroupKey(groupName), out var cached) &&
-            HasValidClickCoords(handle, cached))
-        {
-            return cached;
-        }
-
-        return await FindGroupInSidebarAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Chat is open enough to skip sidebar — not UIA compose alone (false-positives on chat list).</summary>
-    private async Task<bool> IsChatReadyForFastSendAsync(
+    /// <summary>
+    /// Live proof the target conversation is on screen right now.
+    /// Session flags are never enough — user may have closed the chat since verify/send.
+    /// </summary>
+    private async Task<bool> IsLiveTargetConversationOpenAsync(
         long handle,
         string groupName,
         CancellationToken cancellationToken)
@@ -307,148 +330,156 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (await IsEmptyWelcomePanelAsync(handle, cancellationToken).ConfigureAwait(false))
             return false;
 
-        if (WhatsAppConversationStateHelper.IsSendableConversationOpen(handle, groupName))
-            return true;
+        var snap = await WhatsAppFullWindowScreenOcr.CaptureAsync(_capture, _ocr, handle, cancellationToken)
+            .ConfigureAwait(false);
+        if (snap is null)
+            return false;
 
-        if (await IsChatHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
-            return true;
+        var composeReady = WhatsAppConversationStateHelper.HasVisibleComposeInput(handle) ||
+                           WhatsAppConversationStateHelper.WaitForVisibleComposeInput(handle, 1200);
 
-        if (await IsComposePlaceholderVisibleAsync(handle, cancellationToken).ConfigureAwait(false))
-            return true;
+        return WhatsAppFullWindowScreenOcr.LiveConversationReadyForPaste(snap, groupName, composeReady);
+    }
 
+    /// <summary>
+    /// Opens the target chat when closed: cached sidebar click, then reliable search (same as verify).
+    /// </summary>
+    private async Task<bool> TryEnsureTargetChatOpenAsync(
+        long handle,
+        string groupName,
+        BoundGroupTarget? preferredTarget,
+        CancellationToken cancellationToken)
+    {
+        _lastReopenFailureDetail = null;
+
+        // Cached sidebar click first — the fast reopen path when we have row coords.
+        if (preferredTarget is not null &&
+            preferredTarget.ClickScreenX > 0 &&
+            preferredTarget.ClickScreenY > 0 &&
+            WhatsAppConversationStateHelper.IsClickInChatListRegion(handle, preferredTarget.ClickScreenX, preferredTarget.ClickScreenY))
+        {
+            _logger.LogInformation("[GroupSender] '{Group}' reopen — cached sidebar click", groupName);
+            if (WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, preferredTarget.ClickScreenX, preferredTarget.ClickScreenY))
+            {
+                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+                var afterClick = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+                if (afterClick.IsTargetOpen)
+                {
+                    StoreBinding(groupName, preferredTarget with { ChatOpenInSession = true });
+                    return true;
+                }
+            }
+            else
+            {
+                _logger.LogWarning("[GroupSender] '{Group}' sidebar click failed — falling back to search", groupName);
+            }
+        }
+
+        var trustedX = preferredTarget?.ClickScreenX ?? 0;
+        var trustedY = preferredTarget?.ClickScreenY ?? 0;
+        if (preferredTarget is null &&
+            BoundGroups.TryGetValue(NormalizeGroupKey(groupName), out var cached))
+        {
+            trustedX = cached.ClickScreenX;
+            trustedY = cached.ClickScreenY;
+        }
+
+        _logger.LogInformation("[GroupSender] '{Group}' single reliable search-open for send", groupName);
+
+        var reliableOpen = await _reliable.OpenAndVerifyAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+        if (reliableOpen.Success)
+        {
+            var afterReliable = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+            if (afterReliable.IsWrongChat)
+            {
+                _lastReopenFailureDetail =
+                    $"A different chat ('{afterReliable.ActiveChatName}') is open — '{groupName}' could not be opened.";
+                return false;
+            }
+
+            StoreBinding(groupName, new BoundGroupTarget(
+                string.IsNullOrWhiteSpace(reliableOpen.MatchedName) ? groupName : reliableOpen.MatchedName,
+                trustedX,
+                trustedY,
+                "ReliableSendReopen",
+                ChatOpenInSession: true));
+            return true;
+        }
+
+        _logger.LogInformation("[GroupSender] '{Group}' reliable reopen missed — ChatNav fallback", groupName);
+
+        // Fast open (returns after first navigation, no minutes-long internal retries).
+        // The gate is the single authority on the result.
+        var opened = await _chatNavigation
+            .OpenChatByNameAsync(
+                handle, groupName, trustedX, trustedY,
+                requireVerifiedOpen: false, cancellationToken)
+            .ConfigureAwait(false);
+
+        var afterOpen = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+
+        // Hard-fail only when a DIFFERENT chat is open — never paste there.
+        if (afterOpen.IsWrongChat)
+        {
+            _lastReopenFailureDetail =
+                $"A different chat ('{afterOpen.ActiveChatName}') is open — '{groupName}' could not be opened.";
+            _logger.LogWarning("[GroupSender] '{Group}' reopen failed — wrong chat '{Other}'",
+                groupName, afterOpen.ActiveChatName);
+            return false;
+        }
+
+        // Accept only when the gate confirms the target chat itself. The gate's own
+        // TargetOpen state already covers "compose visible + header/band match" (WebView2
+        // header cases) — accepting on ComposeVisible alone (with no name confirmation)
+        // would let a different chat's compose box pass as "open" whenever its header text
+        // is ambiguous rather than clearly different. Compose alone is NEVER "open".
+        if (afterOpen.IsTargetOpen)
+        {
+            var matched = string.IsNullOrWhiteSpace(opened.ChatName) ? groupName : opened.ChatName;
+            StoreBinding(groupName, new BoundGroupTarget(
+                matched,
+                opened.ClickScreenX > 0 ? opened.ClickScreenX : trustedX,
+                opened.ClickScreenY > 0 ? opened.ClickScreenY : trustedY,
+                opened.Strategy,
+                ChatOpenInSession: true));
+            return true;
+        }
+
+        // No target, no compose, not wrong: genuinely nothing usable open.
+        _lastReopenFailureDetail = reliableOpen.Detail.Length > 0
+            ? reliableOpen.Detail
+            : opened.FailureReason.Length > 0
+                ? opened.FailureReason
+                : WhatsAppChatOpenFailureMessages.ComposeNotReadyForSend(groupName);
+        _logger.LogWarning("[GroupSender] '{Group}' reopen failed — no usable chat open (state={State})",
+            groupName, afterOpen.State);
         return false;
     }
 
-    /// <summary>"Type a message" in compose region — present when a chat is open, absent on chat list.</summary>
-    private async Task<bool> IsComposePlaceholderVisibleAsync(long handle, CancellationToken cancellationToken)
-    {
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out _, out var windowWidth, out var windowHeight))
-            return false;
+    /// <summary>
+    /// True only when the conversation gate confirms the TARGET chat is open (header match,
+    /// or compose visible with a header-band match). Routes through the single gate so the
+    /// pre-paste guard, session check and post-send confirm all agree.
+    /// </summary>
+    private async Task<bool> TryConfirmTargetHeaderBeforePasteAsync(
+        long handle,
+        string groupName,
+        CancellationToken cancellationToken) =>
+        (await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false)).IsTargetOpen;
 
-        var composeRegion = _layout.GetRegion(windowWidth, windowHeight, "ComposeArea");
-        var composeBytes = await WhatsAppSidebarCaptureHelper
-            .CaptureRegionBestEffortAsync(_capture, handle, composeRegion, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (composeBytes.Length == 0)
-            return false;
-
-        var ocr = await _ocr.ExtractTextAsync(composeBytes, cancellationToken).ConfigureAwait(false);
-        return WhatsAppOcrQualityHelper.HasComposePlaceholder(ocr.Text);
-    }
-
-    private async Task<bool> IsEmptyWelcomePanelAsync(long handle, CancellationToken cancellationToken)
-    {
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out _, out var windowWidth, out var windowHeight))
-            return false;
-
-        var messageRegion = _layout.GetRegion(windowWidth, windowHeight, "MessageArea");
-        var messageBytes = await WhatsAppSidebarCaptureHelper
-            .CaptureRegionBestEffortAsync(_capture, handle, messageRegion, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (messageBytes.Length == 0)
-            return false;
-
-        var ocr = await _ocr.ExtractTextAsync(messageBytes, cancellationToken).ConfigureAwait(false);
-        return WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(ocr.Text);
-    }
-
-    private async Task<string?> TryGetActiveHeaderChatNameAsync(long handle, CancellationToken cancellationToken)
-    {
-        var (headerText, confirmed) = await CaptureChatHeaderAsync(handle, string.Empty, cancellationToken)
-            .ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(headerText))
-            return null;
-
-        var headerLine = headerText
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .FirstOrDefault(line =>
-                !string.IsNullOrWhiteSpace(line) &&
-                !line.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
-
-        if (string.IsNullOrWhiteSpace(headerLine))
-            return null;
-
-        if (WhatsAppChatNameRules.IsSystemOrListViewTitle(headerLine))
-            return null;
-
-        if (!WhatsAppChatNameRules.IsLikelyChatName(headerLine))
-            return null;
-
-        return headerLine;
-    }
+    private Task<bool> IsEmptyWelcomePanelAsync(long handle, CancellationToken cancellationToken) =>
+        WhatsAppSidebarCaptureHelper.IsEmptyWelcomePanelAsync(_capture, _ocr, _layout, handle, cancellationToken);
 
     private async Task<bool> IsWrongChatOpenAsync(
         long handle,
         string groupName,
-        CancellationToken cancellationToken)
-    {
-        var active = await TryGetActiveHeaderChatNameAsync(handle, cancellationToken).ConfigureAwait(false);
-        return active is not null && !TargetNamesMatch(groupName, active);
-    }
-
-    private async Task<bool> IsChatHeaderConfirmedAsync(
-        long handle,
-        string groupName,
-        CancellationToken cancellationToken)
-    {
-        var (_, headerConfirmed) = await CaptureChatHeaderAsync(handle, groupName, cancellationToken)
-            .ConfigureAwait(false);
-        return headerConfirmed;
-    }
-
-    private async Task<(string HeaderText, bool Confirmed)> CaptureChatHeaderAsync(
-        long handle,
-        string groupName,
-        CancellationToken cancellationToken)
-    {
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out _, out var windowWidth, out var windowHeight))
-            return (string.Empty, false);
-
-        var headerRegion = _layout.GetRegion(windowWidth, windowHeight, "ChatHeader");
-        var headerBytes = await WhatsAppSidebarCaptureHelper
-            .CaptureRegionBestEffortAsync(_capture, handle, headerRegion, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (headerBytes.Length == 0)
-            return (string.Empty, false);
-
-        var headerOcr = await _ocr.ExtractTextAsync(headerBytes, cancellationToken).ConfigureAwait(false);
-        var headerText = headerOcr.Text?.Trim() ?? string.Empty;
-
-        if (WhatsAppUnreadChatListParser.ConversationHeaderMatches(headerOcr, windowWidth, windowHeight, groupName))
-            return (headerText, true);
-
-        foreach (var line in headerText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (line.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase))
-                continue;
-            if (WhatsAppChatNameRules.ChatNamesMatch(groupName, line))
-                return (headerText, true);
-            if (VisualChatDetector.ChatNameMatchConfidence(line, groupName) >= 0.85)
-                return (headerText, true);
-        }
-
-        var headerLine = headerText
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .FirstOrDefault(line =>
-                !string.IsNullOrWhiteSpace(line) &&
-                !line.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
-
-        if (VisualChatDetector.ChatNameMatchConfidence(headerLine, groupName) >= 0.7)
-            return (headerText, true);
-
-        if (WhatsAppChatNameRules.ChatNamesMatch(groupName, headerLine))
-            return (headerText, true);
-
-        return (headerText, false);
-    }
+        CancellationToken cancellationToken) =>
+        (await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false)).IsWrongChat;
 
     /// <summary>
-    /// Post-send verification with short retries — WhatsApp header/message OCR lags behind paste+Enter.
+    /// Positive delivery evidence: message text in recent area AND target chat header confirmed.
     /// </summary>
-    private async Task<bool> TryVerifyPostSendDeliveryAsync(
+    private async Task<bool> TryConfirmPositiveDeliveryAsync(
         long handle,
         string groupName,
         string messageText,
@@ -459,51 +490,19 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             if (delayMs > 0)
                 await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
 
-            if (await IsChatReadyForFastSendAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
-                return true;
+            if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+                return false;
 
-            if (WhatsAppConversationStateHelper.HasVisibleComposeInput(handle))
-                return true;
+            var chatConfirmed = await TryConfirmTargetHeaderBeforePasteAsync(handle, groupName, cancellationToken)
+                .ConfigureAwait(false);
+            var messageVisible = await IsSentMessageVisibleInRecentAreaAsync(handle, messageText, cancellationToken)
+                .ConfigureAwait(false);
 
-            if (await IsComposeClearedAfterSendAsync(handle, messageText, cancellationToken).ConfigureAwait(false))
-                return true;
-
-            if (await IsSentMessageVisibleInRecentAreaAsync(handle, messageText, cancellationToken).ConfigureAwait(false))
-                return true;
-
-            if (await IsHeaderBandContainsChatNameAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+            if (messageVisible && chatConfirmed)
                 return true;
         }
 
         return false;
-    }
-
-    private async Task<bool> IsComposeClearedAfterSendAsync(
-        long handle,
-        string messageText,
-        CancellationToken cancellationToken)
-    {
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out _, out var windowWidth, out var windowHeight))
-            return false;
-
-        var composeRegion = _layout.GetRegion(windowWidth, windowHeight, "ComposeArea");
-        var composeBytes = await WhatsAppSidebarCaptureHelper
-            .CaptureRegionBestEffortAsync(_capture, handle, composeRegion, cancellationToken)
-            .ConfigureAwait(false);
-        if (composeBytes.Length == 0)
-            return false;
-
-        var ocr = await _ocr.ExtractTextAsync(composeBytes, cancellationToken).ConfigureAwait(false);
-        var text = ocr.Text ?? string.Empty;
-
-        if (!string.IsNullOrWhiteSpace(messageText) &&
-            WhatsAppOcrQualityHelper.DraftTextPresent(text, messageText))
-        {
-            return false;
-        }
-
-        return WhatsAppOcrQualityHelper.HasComposePlaceholder(text) ||
-               string.IsNullOrWhiteSpace(text.Trim());
     }
 
     private async Task<bool> IsSentMessageVisibleInRecentAreaAsync(
@@ -533,279 +532,12 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         return text.Contains(probe, StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task<bool> IsHeaderBandContainsChatNameAsync(
-        long handle,
-        string groupName,
-        CancellationToken cancellationToken)
-    {
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out _, out var windowWidth, out var windowHeight))
-            return false;
-
-        var (fullBytes, _) = await WhatsAppSidebarCaptureHelper
-            .CaptureFullWindowScreenAsync(_capture, handle, cancellationToken)
-            .ConfigureAwait(false);
-        if (fullBytes.Length == 0)
-            return false;
-
-        var fullOcr = WhatsAppUnreadChatListParser.NormalizeOcrResult(
-            await _ocr.ExtractTextAsync(fullBytes, cancellationToken).ConfigureAwait(false));
-
-        return WhatsAppUnreadChatListParser.HeaderBandContainsChatName(
-            fullOcr, windowWidth, windowHeight, groupName);
-    }
-
     private static Task<bool> EnsureWhatsAppForegroundForSendAsync(long handle, CancellationToken cancellationToken) =>
         WhatsAppForegroundHelper.EnsureWhatsAppForegroundAsync(
             handle,
             cancellationToken,
             maxAttempts: 5,
             settleDelayMs: 200);
-
-    private async Task<BoundGroupTarget?> FindGroupInSidebarAsync(
-        long handle,
-        string groupName,
-        CancellationToken cancellationToken)
-    {
-        var uiaRows = WhatsAppChatListUiAutomation.ExtractChatListRowsForMerge(handle);
-        _logger.LogInformation("[GroupSender] UIA sidebar rows for binding: {Count}", uiaRows.Count);
-        foreach (var row in uiaRows)
-        {
-            if (!NamesMatch(groupName, row.ChatName))
-                continue;
-
-            if (TryCreateTarget(row.ChatName, row.ClickScreenX, row.ClickScreenY, "UIA-Sidebar", handle, out var uiaTarget))
-                return uiaTarget;
-
-            _logger.LogInformation(
-                "[GroupSender] UIA match '{Name}' rejected coords {X},{Y}",
-                row.ChatName,
-                row.ClickScreenX,
-                row.ClickScreenY);
-        }
-
-        if (_sidebarScanner is WhatsAppSidebarScanner scanner)
-        {
-            var (ocr, region, screenRect) = await scanner
-                .CaptureVisibleChatListAsync(handle, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (ocr.Success)
-            {
-                var rawMatch = TryMatchRawChatListOcrLines(ocr, region, screenRect, groupName, handle);
-                if (rawMatch is not null)
-                    return rawMatch;
-
-                var rows = WhatsAppUnreadChatListParser.ParseVisibleChatRows(ocr, region.Width, region.Height);
-                _logger.LogInformation("[GroupSender] OCR visible sidebar rows: {Count}", rows.Count);
-                foreach (var row in rows)
-                {
-                    if (!NamesMatch(groupName, row.ChatName))
-                        continue;
-
-                    var clickX = screenRect.Left + region.X + row.ClickRegionX;
-                    var clickY = screenRect.Top + region.Y + row.ClickRegionY;
-                    if (TryCreateTarget(row.ChatName, clickX, clickY, "OCR-VisibleList", handle, out var ocrTarget))
-                        return ocrTarget;
-                }
-            }
-        }
-
-        var scan = await _sidebarScanner
-            .ScanAsync(handle, requireForegroundCapture: true, cancellationToken)
-            .ConfigureAwait(false);
-
-        _logger.LogInformation("[GroupSender] Sidebar scan rows: {Count}", scan.Chats.Count);
-        foreach (var chat in scan.Chats)
-        {
-            if (!NamesMatch(groupName, chat.ChatName))
-                continue;
-
-            if (TryCreateTarget(chat.ChatName, chat.ClickScreenX, chat.ClickScreenY, scan.Source, handle, out var scanTarget))
-                return scanTarget;
-        }
-
-        return await TryBindViaSearchAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<BoundGroupTarget?> TryBindIfGroupAlreadyOpenAsync(
-        long handle,
-        string groupName,
-        CancellationToken cancellationToken)
-    {
-        if (WhatsAppConversationStateHelper.IsSendableConversationOpen(handle, groupName))
-        {
-            var header = await TryGetActiveHeaderChatNameAsync(handle, cancellationToken).ConfigureAwait(false) ?? groupName;
-            _logger.LogInformation("[GroupSender] '{Group}' already open as '{Header}'", groupName, header);
-            return new BoundGroupTarget(header, 0, 0, "AlreadyOpen", ChatOpenInSession: true);
-        }
-
-        if (await IsChatHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
-        {
-            var header = await TryGetActiveHeaderChatNameAsync(handle, cancellationToken).ConfigureAwait(false) ?? groupName;
-            _logger.LogInformation("[GroupSender] '{Group}' header confirmed as '{Header}'", groupName, header);
-            return new BoundGroupTarget(header, 0, 0, "HeaderOpen", ChatOpenInSession: true);
-        }
-
-        return null;
-    }
-
-    private async Task<BoundGroupTarget?> TryBindViaSearchAsync(
-        long handle,
-        string groupName,
-        CancellationToken cancellationToken)
-    {
-        _logger.LogInformation("[GroupSender] '{Group}' not visible in sidebar — trying WhatsApp search", groupName);
-
-        var switchResult = await _chatSwitcher.SwitchToChatAsync(
-            groupName,
-            handle,
-            new WhatsAppChatSwitchOptions
-            {
-                SearchFallbackOnly = true,
-                RequireVerifiedChatOpen = true,
-                SuppressForegroundRestore = true
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        if (!switchResult.Success)
-        {
-            _lastResolveFailureDetail = switchResult.FailureReason ??
-                                        "WhatsApp search could not open this chat — check the exact group name.";
-            return null;
-        }
-
-        var matchedName = switchResult.ActiveConversationTitle;
-        if (string.IsNullOrWhiteSpace(matchedName))
-            matchedName = switchResult.ChatName;
-        if (string.IsNullOrWhiteSpace(matchedName))
-            matchedName = groupName;
-
-        if (!NamesMatch(groupName, matchedName) &&
-            !WhatsAppConversationStateHelper.IsSendableConversationOpen(handle, groupName) &&
-            !await IsChatHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
-        {
-            if (CanAcceptSearchApproximateMatch(groupName, matchedName))
-            {
-                _logger.LogWarning(
-                    "[GroupSender] Accepting approximate search match '{Opened}' for requested '{Requested}'",
-                    matchedName,
-                    groupName);
-            }
-            else
-            {
-            _lastResolveFailureDetail =
-                $"Search opened '{matchedName}' which does not match '{groupName}'. Pick the exact name from WhatsApp.";
-            _logger.LogWarning(
-                "[GroupSender] Search opened '{Opened}' but it does not match requested '{Requested}'",
-                matchedName,
-                groupName);
-            return null;
-            }
-        }
-
-        if (_sidebarScanner is WhatsAppSidebarScanner scanner)
-        {
-            var (ocr, region, screenRect) = await scanner
-                .CaptureVisibleChatListAsync(handle, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (ocr.Success)
-            {
-                var rows = WhatsAppUnreadChatListParser.ParseVisibleChatRows(ocr, region.Width, region.Height);
-                foreach (var row in rows)
-                {
-                    if (!NamesMatch(groupName, row.ChatName))
-                        continue;
-
-                    var clickX = screenRect.Left + region.X + row.ClickRegionX;
-                    var clickY = screenRect.Top + region.Y + row.ClickRegionY;
-                    if (TryCreateTarget(row.ChatName, clickX, clickY, "Search+VisibleList", handle, out var searchTarget))
-                        return searchTarget;
-                }
-            }
-        }
-
-        _logger.LogInformation(
-            "[GroupSender] Search opened '{Match}' — using session binding without sidebar coords",
-            matchedName);
-
-        return new BoundGroupTarget(matchedName, 0, 0, "SearchOpen", ChatOpenInSession: true);
-    }
-
-    private BoundGroupTarget? TryMatchRawChatListOcrLines(
-        OcrExtractionResult ocr,
-        Domain.Models.Vision.CaptureRegion region,
-        NativeMethods.RECT screenRect,
-        string groupName,
-        long handle)
-    {
-        foreach (var line in ocr.Lines.OrderBy(l => l.BoundingBox.Y))
-        {
-            var text = line.Text.Trim();
-            if (string.IsNullOrWhiteSpace(text))
-                continue;
-
-            if (!NamesMatch(groupName, text))
-                continue;
-
-            var clickX = screenRect.Left + region.X + line.BoundingBox.X + line.BoundingBox.Width / 2;
-            var clickY = screenRect.Top + region.Y + line.BoundingBox.Y + line.BoundingBox.Height / 2;
-            if (TryCreateTarget(text, clickX, clickY, "OCR-RawLine", handle, out var target))
-            {
-                _logger.LogInformation("[GroupSender] Raw OCR line match '{Text}' at {X},{Y}", text, clickX, clickY);
-                return target;
-            }
-        }
-
-        return null;
-    }
-
-    private bool TryCreateTarget(
-        string chatName,
-        int clickScreenX,
-        int clickScreenY,
-        string source,
-        long handle,
-        out BoundGroupTarget target)
-    {
-        if (HasValidClickCoords(handle, clickScreenX, clickScreenY))
-        {
-            target = new BoundGroupTarget(chatName, clickScreenX, clickScreenY, source);
-            return true;
-        }
-
-        if (TryGetFallbackChatListClick(handle, chatName, clickScreenX, clickScreenY, out var fallbackX, out var fallbackY))
-        {
-            target = new BoundGroupTarget(chatName, fallbackX, fallbackY, $"{source}+Fallback");
-            return true;
-        }
-
-        target = null!;
-        return false;
-    }
-
-    private static bool TryGetFallbackChatListClick(
-        long handle,
-        string chatName,
-        int approximateX,
-        int approximateY,
-        out int clickX,
-        out int clickY)
-    {
-        clickX = 0;
-        clickY = 0;
-
-        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(handle, out var rect, out var width, out var height))
-            return false;
-
-        if (approximateY > rect.Top && approximateY < rect.Bottom)
-            clickY = approximateY;
-        else
-            clickY = rect.Top + (int)(height * 0.22);
-
-        clickX = rect.Left + (int)(width * 0.14);
-        return WhatsAppConversationStateHelper.IsClickInChatListRegion(handle, clickX, clickY);
-    }
 
     private static void StoreBinding(string groupName, BoundGroupTarget target)
     {
@@ -833,40 +565,6 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
 
     private static string NormalizeGroupKey(string groupName) => groupName.Trim();
 
-    private static bool NamesMatch(string expected, string candidate) =>
-        TargetNamesMatch(expected, candidate);
-
-    private static bool TargetNamesMatch(string expected, string candidate)
-    {
-        if (string.IsNullOrWhiteSpace(expected) || string.IsNullOrWhiteSpace(candidate))
-            return false;
-
-        if (string.Equals(expected.Trim(), candidate.Trim(), StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return WhatsAppChatNameRules.ChatNamesMatch(expected, candidate);
-    }
-
-    private static bool CanAcceptSearchApproximateMatch(string requested, string opened)
-    {
-        var score = VisualChatDetector.ChatNameMatchConfidence(opened, requested);
-        if (score < 0.5)
-            return false;
-
-        var left = opened.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var right = requested.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return left.Any(x => right.Any(y => string.Equals(x, y, StringComparison.OrdinalIgnoreCase)));
-    }
-
-    private static bool HasValidClickCoords(long handle, BoundGroupTarget target) =>
-        HasValidClickCoords(handle, target.ClickScreenX, target.ClickScreenY);
-
-    private static bool HasValidClickCoords(long handle, int clickScreenX, int clickScreenY) =>
-        clickScreenX > 0 &&
-        clickScreenY > 0 &&
-        WhatsAppConversationStateHelper.IsClickInChatListRegion(handle, clickScreenX, clickScreenY) &&
-        !WhatsAppConversationStateHelper.IsClickOnChatHeader(handle, clickScreenX, clickScreenY);
-
     private sealed record BoundGroupTarget(
         string ChatName,
         int ClickScreenX,
@@ -883,7 +581,43 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (!await EnsureWhatsAppForegroundForSendAsync(handle, cancellationToken).ConfigureAwait(false))
             return WhatsAppGroupSendResult.Failed("WhatsApp not in foreground before send.");
 
+        if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+        {
+            ClearChatOpenInSession(groupName);
+            return WhatsAppGroupSendResult.Failed(
+                $"Wrong chat is open — expected '{groupName}'. Message was not sent.");
+        }
+
+        // Only a truly empty welcome panel (nothing open) blocks the paste. A failed
+        // header OCR on an open chat is NOT a hard failure — wrong-chat is guarded
+        // above and again after paste; delivery is trusted via paste+Enter.
+        var emptyWelcome = await IsEmptyWelcomePanelAsync(handle, cancellationToken).ConfigureAwait(false);
+        if (emptyWelcome &&
+            !await TryConfirmTargetHeaderBeforePasteAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+        {
+            _logger.LogInformation(
+                "[GroupSender] '{Group}' empty welcome panel before paste — one reopen",
+                groupName);
+            if (!await TryEnsureTargetChatOpenAsync(handle, groupName, null, cancellationToken).ConfigureAwait(false))
+            {
+                ClearChatOpenInSession(groupName);
+                return WhatsAppGroupSendResult.Failed(
+                    $"No usable chat open for '{groupName}' — message was not sent.");
+            }
+
+            if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+            {
+                ClearChatOpenInSession(groupName);
+                return WhatsAppGroupSendResult.Failed(
+                    $"Wrong chat is open — expected '{groupName}'. Message was not sent.");
+            }
+        }
+
         _logger.LogInformation("[GroupSender] Fetch paste+Enter for '{Group}'", groupName);
+
+        WhatsAppKeyboardAutomation.DismissSearchPanel(handle);
+        WhatsAppKeyboardAutomation.FocusComposeAreaForFetchRelay(handle);
+        await Task.Delay(300, cancellationToken).ConfigureAwait(false);
 
         var session = CreateFetchSession(handle, groupName);
         var result = await _sendPipeline.SendForFetchRelayHeldForegroundAsync(session, messageText, cancellationToken)
@@ -895,9 +629,20 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             result.EnterDelivered,
             result.Status);
 
-        if (result.Sent && result.EnterDelivered)
+        if (!result.Sent || !result.EnterDelivered)
         {
-            if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+            ClearChatOpenInSession(groupName);
+            var failure = string.IsNullOrWhiteSpace(result.Status)
+                ? result.FailureReason.ToString()
+                : result.Status;
+            return WhatsAppGroupSendResult.Failed(failure);
+        }
+
+        var wrongAfter = await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+        if (wrongAfter)
+        {
+            var gate = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+            if (!WhatsAppFullWindowScreenOcr.NamesFuzzyMatch(groupName, gate.ActiveChatName))
             {
                 ClearChatOpenInSession(groupName);
                 _logger.LogWarning(
@@ -906,35 +651,27 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
                 return WhatsAppGroupSendResult.Failed(
                     $"Wrong chat open after send — message may not have reached '{groupName}'.");
             }
-
-            var verified = await TryVerifyPostSendDeliveryAsync(
-                    handle, groupName, messageText, cancellationToken)
-                .ConfigureAwait(false);
-
-            MarkChatOpenInSession(groupName);
-            if (verified)
-            {
-                return WhatsAppGroupSendResult.Succeeded(
-                    result.Status,
-                    verified: true,
-                    appeared: true);
-            }
-
-            // Paste+Enter completed and no wrong-chat signal — count as verified delivery.
-            _logger.LogInformation(
-                "[GroupSender] '{Group}' paste+Enter OK — post-send OCR inconclusive, trusting delivery",
-                groupName);
-            return WhatsAppGroupSendResult.Succeeded(
-                result.Status,
-                verified: true,
-                appeared: true);
         }
 
-        ClearChatOpenInSession(groupName);
-        var failure = string.IsNullOrWhiteSpace(result.Status)
-            ? result.FailureReason.ToString()
-            : result.Status;
-        return WhatsAppGroupSendResult.Failed(failure);
+        var positiveDelivery = await TryConfirmPositiveDeliveryAsync(
+                handle, groupName, messageText, cancellationToken)
+            .ConfigureAwait(false);
+
+        var outcome = WhatsAppFetchSendOutcomeRules.ResolvePostPasteOutcome(
+            result.Sent,
+            result.EnterDelivered,
+            wrongChatDetected: false,
+            positiveDeliveryEvidence: positiveDelivery);
+
+        if (outcome == WhatsAppSendOutcome.Delivered)
+            MarkChatOpenInSession(groupName);
+
+        return outcome switch
+        {
+            WhatsAppSendOutcome.Delivered => WhatsAppGroupSendResult.Delivered(result.Status),
+            WhatsAppSendOutcome.Unknown => WhatsAppGroupSendResult.Unknown(result.Status),
+            _ => WhatsAppGroupSendResult.Failed("Send pipeline returned an unexpected failure state.")
+        };
     }
 
     private static WhatsAppConversationSession CreateFetchSession(long handle, string groupName)
