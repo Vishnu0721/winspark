@@ -1,7 +1,7 @@
-using System.Text.RegularExpressions;
 using WinSpark.Domain.Constants;
 using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Engines;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.Infrastructure.Connectors;
 
@@ -14,14 +14,7 @@ public sealed class BrowserConnector : IApplicationConnector
     public string ConnectorId => WinSparkConstants.BrowserConnectorId;
     public string Platform => "Browser";
 
-    public bool IsAvailable
-    {
-        get
-        {
-            var window = FindBrowserWindow();
-            return window is not null;
-        }
-    }
+    public bool IsAvailable => FindBrowserWindow() is not null;
 
     public Task<ConnectorState> GetStateAsync(CancellationToken cancellationToken = default)
     {
@@ -36,17 +29,17 @@ public sealed class BrowserConnector : IApplicationConnector
             });
         }
 
-        var (domain, page) = ParseBrowserTitle(window.Title, window.ProcessName);
+        var (page, domain, browserName) = BrowserTitleRules.ParseTitle(window.Title, window.ProcessName);
         return Task.FromResult(new ConnectorState
         {
             Platform = Platform,
             IsConnected = true,
-            Summary = $"{domain} — {page}",
+            Summary = $"{browserName}: {page} — {(string.IsNullOrEmpty(domain) ? "URL unavailable" : domain)}",
             Properties = new Dictionary<string, string>
             {
-                ["domain"] = domain,
+                ["domain"] = string.IsNullOrEmpty(domain) ? "URL unavailable" : domain,
                 ["page"] = page,
-                ["url"] = domain,
+                ["url"] = string.IsNullOrEmpty(domain) ? "URL unavailable" : domain,
                 ["title"] = window.Title,
                 ["process"] = window.ProcessName
             }
@@ -75,7 +68,7 @@ public sealed class BrowserConnector : IApplicationConnector
         if (window is null)
             return Task.FromResult<ConnectorContent?>(null);
 
-        var (domain, page) = ParseBrowserTitle(window.Title, window.ProcessName);
+        var (page, domain, _) = BrowserTitleRules.ParseTitle(window.Title, window.ProcessName);
         return Task.FromResult<ConnectorContent?>(new ConnectorContent
         {
             ContentId = contentId,
@@ -108,41 +101,8 @@ public sealed class BrowserConnector : IApplicationConnector
             return null;
 
         return snapshot.Windows.FirstOrDefault(w =>
-                   w.ProcessName.Contains("chrome", StringComparison.OrdinalIgnoreCase) ||
-                   w.ProcessName.Contains("msedge", StringComparison.OrdinalIgnoreCase))
+                   BrowserProcessRules.IsSupportedBrowser(w.ProcessName))
                ?? snapshot.Windows.FirstOrDefault(w =>
                    w.Title.Contains("http", StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static (string Domain, string Page) ParseBrowserTitle(string title, string processName)
-    {
-        var browser = processName.Contains("edge", StringComparison.OrdinalIgnoreCase) ? "Edge" : "Chrome";
-        if (string.IsNullOrWhiteSpace(title))
-            return (browser, "Unknown page");
-
-        var cleaned = title;
-        foreach (var suffix in new[] { " - Google Chrome", " - Microsoft​ Edge", " - Microsoft Edge", " - Profile" })
-        {
-            var idx = cleaned.LastIndexOf(suffix, StringComparison.OrdinalIgnoreCase);
-            if (idx > 0)
-                cleaned = cleaned[..idx].Trim();
-        }
-
-        var urlMatch = Regex.Match(cleaned, @"(https?://[^\s]+)", RegexOptions.IgnoreCase);
-        if (urlMatch.Success)
-        {
-            var url = urlMatch.Value;
-            try
-            {
-                var uri = new Uri(url);
-                return (uri.Host, cleaned);
-            }
-            catch
-            {
-                return (url, cleaned);
-            }
-        }
-
-        return (browser, cleaned);
     }
 }

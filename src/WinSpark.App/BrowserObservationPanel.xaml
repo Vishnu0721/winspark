@@ -1,0 +1,114 @@
+<UserControl x:Class="WinSpark.App.BrowserObservationPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:WinSpark.App.Converters"
+             Background="Transparent">
+    <UserControl.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
+        <converters:InverseBoolConverter x:Key="InverseBool"/>
+    </UserControl.Resources>
+
+    <StackPanel MaxWidth="760">
+        <TextBlock Text="Browser context"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource PrimaryBrush}"
+                   Margin="0,0,0,4"/>
+        <TextBlock Text="Read-only page context from the window title. Focus Chrome and refresh for address bar URL."
+                   Foreground="{DynamicResource TextSecondaryBrush}"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,16"/>
+
+        <Border Style="{DynamicResource CardBorderStyle}" Padding="16" Margin="0,0,0,12">
+            <StackPanel>
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding BrowserObservationStatus}"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <Button Grid.Column="1"
+                            Content="Refresh"
+                            Margin="12,0,0,0"
+                            Padding="14,6"
+                            Command="{Binding RefreshBrowserObservationCommand}"
+                            IsEnabled="{Binding BrowserObservationBusy, Converter={StaticResource InverseBool}}"/>
+                </Grid>
+
+                <Border Padding="10"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="#F59E0B"
+                        Background="#1FF59E0B"
+                        Margin="0,0,0,12"
+                        Visibility="{Binding ShowBrowserSensitiveSiteWarning, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Sensitive site detected — review AI privacy settings before enabling deep context."
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Page:" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding BrowserPageTitle}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Domain:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BrowserDomain}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="URL:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding BrowserUrl}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Source:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding BrowserUrlSource}" Margin="0,8,0,0"/>
+
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Summary:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding BrowserSummary}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <Border Style="{DynamicResource CardBorderStyle}" Padding="16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Window title:" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedWindow.Title}" TextWrapping="Wrap"/>
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Process / PID:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,8,0,0">
+                    <Run Text="{Binding SelectedWindow.ProcessDisplay}"/>
+                    <Run Text=" / "/>
+                    <Run Text="{Binding SelectedWindow.ProcessIdDisplay}"/>
+                </TextBlock>
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="State:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" Text="{Binding SelectedWindow.StateSummaryDisplay}"/>
+
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="CPU / Memory:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+                <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Text="{Binding SelectedWindow.CpuMemorySummaryDisplay}"/>
+            </Grid>
+        </Border>
+    </StackPanel>
+</UserControl>

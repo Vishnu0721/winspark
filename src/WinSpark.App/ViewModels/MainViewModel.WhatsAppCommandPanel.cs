@@ -70,6 +70,8 @@ public partial class MainViewModel
     {
         OnPropertyChanged(nameof(ShowObservationPanel));
         OnPropertyChanged(nameof(WhatsAppCommandPanelSubtitle));
+        OnPropertyChanged(nameof(ObservationPanelSubtitle));
+        OnPropertyChanged(nameof(ShowGenericObservationPanel));
     }
 
 

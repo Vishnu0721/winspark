@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using WinSpark.Domain.Models.Connectors;
 
 namespace WinSpark.Domain.Utilities;
 
@@ -266,6 +267,14 @@ public static class WhatsAppChatNameRules
         "see you", "good morning", "good night", "on my way", "call me"
     ];
 
+    private static readonly Regex SearchPlaceholderRegex = new(
+        @"search.*(start|new).*chat|start.*new.*chat",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex WhatsAppChromeRegex = new(
+        @"^(?:[\W\d]{0,4}|[A-Za-z]{1,2}\)?)\s*WhatsApp(\s+Desktop)?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     /// <summary>Looser filter for Refresh-chats picker — keeps group/contact titles OCR often misclassifies.</summary>
     public static bool IsPickableChatName(string text)
     {
@@ -279,6 +288,12 @@ public static class WhatsAppChatNameRules
             return false;
         if (SidebarNoise.Contains(trimmed))
             return false;
+        if (IsSystemOrListViewTitle(trimmed))
+            return false;
+        if (IsSearchPlaceholderLabel(trimmed))
+            return false;
+        if (IsWhatsAppChromeLabel(trimmed))
+            return false;
         if (BadgeRegex.IsMatch(trimmed))
             return false;
         if (TimeRegex.IsMatch(trimmed))
@@ -287,8 +302,266 @@ public static class WhatsAppChatNameRules
             return false;
         if (trimmed.StartsWith("You:", StringComparison.OrdinalIgnoreCase))
             return false;
+        if (IsLikelyMessagePreview(trimmed))
+            return false;
+        if (IsLikelySidebarPreviewNoise(trimmed))
+            return false;
 
         return true;
+    }
+
+    /// <summary>Best-effort display label for refresh picker (OCR typos only — verify still uses typed name).</summary>
+    public static string NormalizePickableChatName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return string.Empty;
+
+        var trimmed = name.Trim();
+        if (trimmed.Length < 4)
+            return trimmed;
+
+        // OCR often drops the leading "I" on "Infosys" → "nfosys".
+        if (trimmed.Length >= 5 &&
+            char.IsLower(trimmed[0]) &&
+            trimmed.StartsWith("nf", StringComparison.OrdinalIgnoreCase))
+        {
+            return "I" + trimmed;
+        }
+
+        if (trimmed.Length >= 4 && !trimmed.Any(char.IsUpper) && trimmed.Any(char.IsLetter))
+            return char.ToUpperInvariant(trimmed[0]) + trimmed[1..];
+
+        return trimmed;
+    }
+
+    /// <summary>
+    /// OCR often reads message previews / read-receipt ticks as sidebar rows (e.g. "v' doing").
+    /// Refresh-picker only — does not affect verify/send name matching.
+    /// </summary>
+    public static bool IsLikelySidebarPreviewNoise(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+
+        var trimmed = text.Trim();
+        if (trimmed.Length < 3)
+            return true;
+
+        if (trimmed.StartsWith("You:", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("You reacted", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // OCR of ✓✓ / ticks glued to short message text.
+        if (SidebarPreviewTickRegex.IsMatch(trimmed))
+            return true;
+
+        if (trimmed.Contains('\'', StringComparison.Ordinal) &&
+            trimmed.Length < 28 &&
+            GetWords(trimmed).Length <= 4)
+        {
+            return true;
+        }
+
+        // Short lowercase sentence fragments are previews, not chat titles.
+        if (trimmed.Length < 22 &&
+            char.IsLower(trimmed[0]) &&
+            GetWords(trimmed).Length <= 4 &&
+            !trimmed.Any(c => char.IsUpper(c)))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static readonly Regex SidebarPreviewTickRegex = new(
+        @"^(?:[\u2713\u2714✓✔]{1,4}\s*\S|v[''`]\s+\S)",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// True when <paramref name="candidate"/> is an OCR fragment of an already-kept picker row
+    /// (e.g. "ntosys" after "Infosys", or truncated prefix match).
+    /// </summary>
+    public static bool IsRedundantPickerLabel(string candidate, string kept)
+    {
+        if (string.IsNullOrWhiteSpace(candidate) || string.IsNullOrWhiteSpace(kept))
+            return false;
+
+        candidate = candidate.Trim();
+        kept = kept.Trim();
+        if (string.Equals(candidate, kept, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (ChatNamesMatch(kept, candidate))
+            return true;
+
+        var (shorter, longer) = candidate.Length <= kept.Length ? (candidate, kept) : (kept, candidate);
+        if (shorter.Length >= 4 && longer.Length > shorter.Length)
+        {
+            if (longer.EndsWith(shorter, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (longer.Length - shorter.Length <= 2)
+            {
+                if (NormalizedEditSimilarity(shorter, longer) >= 0.80)
+                    return true;
+
+                var withoutFirst = longer[1..];
+                if (withoutFirst.Length >= shorter.Length &&
+                    NormalizedEditSimilarity(shorter, withoutFirst) >= 0.72)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>True when two refresh-picker labels refer to the same sidebar row.</summary>
+    public static bool PickerLabelsReferToSameChat(string left, string right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            return false;
+
+        left = left.Trim();
+        right = right.Trim();
+        if (string.Equals(left, right, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return ChatNamesMatch(left, right) ||
+               IsRedundantPickerLabel(left, right) ||
+               IsRedundantPickerLabel(right, left) ||
+               TruncatedPickerPrefixMatches(left, right) ||
+               SamePickerPrefixWords(left, right);
+    }
+
+    /// <summary>Pick the fuller sidebar label when merging refresh-picker rows.</summary>
+    public static string PreferLongerPickerLabel(string left, string right)
+    {
+        left = left.Trim();
+        right = right.Trim();
+        if (left.Length == 0)
+            return right;
+        if (right.Length == 0)
+            return left;
+
+        if (LooksTruncatedPickerLabel(left) && !LooksTruncatedPickerLabel(right))
+            return right;
+        if (LooksTruncatedPickerLabel(right) && !LooksTruncatedPickerLabel(left))
+            return left;
+
+        if (right.Length > left.Length)
+            return right;
+        if (left.Length > right.Length)
+            return left;
+
+        var leftWords = GetWords(left).Length;
+        var rightWords = GetWords(right).Length;
+        return rightWords > leftWords ? right : left;
+    }
+
+    public static string? FindPickableMergeKey(IEnumerable<string> keys, string chatName)
+    {
+        foreach (var key in keys)
+        {
+            if (PickerLabelsReferToSameChat(key, chatName))
+                return key;
+        }
+
+        return null;
+    }
+
+    public static WhatsAppSidebarChatInfo MergePickableChatInfo(
+        WhatsAppSidebarChatInfo existing,
+        WhatsAppSidebarChatInfo incoming) =>
+        new()
+        {
+            ChatName = PreferLongerPickerLabel(existing.ChatName, incoming.ChatName),
+            UnreadCount = Math.Max(existing.UnreadCount, incoming.UnreadCount),
+            ClickScreenX = incoming.ClickScreenX > 0 ? incoming.ClickScreenX : existing.ClickScreenX,
+            ClickScreenY = incoming.ClickScreenY > 0 ? incoming.ClickScreenY : existing.ClickScreenY
+        };
+
+    private static bool LooksTruncatedPickerLabel(string name)
+    {
+        var trimmed = name.Trim();
+        return trimmed.EndsWith("...", StringComparison.Ordinal) ||
+               trimmed.EndsWith("…", StringComparison.Ordinal) ||
+               trimmed.Contains("…", StringComparison.Ordinal);
+    }
+
+    private static bool TruncatedPickerPrefixMatches(string left, string right)
+    {
+        if (!LooksTruncatedPickerLabel(left) && !LooksTruncatedPickerLabel(right))
+            return false;
+
+        var a = NormalizeTruncatedPickerPrefix(left);
+        var b = NormalizeTruncatedPickerPrefix(right);
+        if (a.Length < 4 || b.Length < 4)
+            return false;
+
+        var (shorter, longer) = a.Length <= b.Length ? (a, b) : (b, a);
+        if (!longer.StartsWith(shorter, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return (double)shorter.Length / longer.Length >= 0.55;
+    }
+
+    private static string NormalizeTruncatedPickerPrefix(string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.EndsWith("...", StringComparison.Ordinal))
+            trimmed = trimmed[..^3].TrimEnd();
+        if (trimmed.EndsWith("…", StringComparison.Ordinal))
+            trimmed = trimmed[..^1].TrimEnd();
+
+        return NormalizeName(trimmed);
+    }
+
+    /// <summary>
+    /// Refresh-picker only: "KTC JOBS" + "KTC JOBS 2024" are the same row, without relaxing verify matching.
+    /// </summary>
+    private static bool SamePickerPrefixWords(string left, string right)
+    {
+        var leftWords = GetWords(NormalizeName(left));
+        var rightWords = GetWords(NormalizeName(right));
+        if (leftWords.Length < 2 || rightWords.Length < 2)
+            return false;
+
+        if (leftWords.Length > rightWords.Length)
+            (leftWords, rightWords) = (rightWords, leftWords);
+
+        if (leftWords.Length >= rightWords.Length)
+            return false;
+
+        for (var i = 0; i < leftWords.Length; i++)
+        {
+            if (!string.Equals(leftWords[i], rightWords[i], StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsSearchPlaceholderLabel(string trimmed)
+    {
+        var withoutLeadingNoise = Regex.Replace(trimmed, @"^[^A-Za-z]+", string.Empty);
+        return SearchPlaceholderRegex.IsMatch(withoutLeadingNoise);
+    }
+
+    private static bool IsWhatsAppChromeLabel(string trimmed)
+    {
+        var stripped = StripDecorations(trimmed);
+        if (stripped.Length == 0)
+            return false;
+
+        if (UnreadBadgeAppTitleRegex.IsMatch(stripped))
+            return true;
+
+        return WhatsAppChromeRegex.IsMatch(stripped);
     }
 
     public static bool IsLikelyChatName(string text)

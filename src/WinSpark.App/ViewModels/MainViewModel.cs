@@ -159,6 +159,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IWhatsAppGroupSender whatsAppGroupSender,
         IWhatsAppFetchApiClient whatsAppFetchApiClient,
         IWhatsAppMonitorActivityService whatsAppMonitorActivity,
+        IBrowserObservationService browserObservationService,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -197,6 +198,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         InitializeWhatsAppMonitoring(whatsAppChatSwitcher, whatsAppSidebarScanner);
         InitializeWhatsAppFetchWebhook(whatsAppFetchRelayService);
         InitializeWhatsAppMonitor(whatsAppGroupSender, whatsAppFetchApiClient, whatsAppMonitorActivity);
+        InitializeBrowserObservation(browserObservationService);
         InitializeAppearance(settingsRepository);
         InitializePassiveMonitoring();
 
@@ -332,6 +334,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             FollowForegroundIfAllowed(snapshot);
             OnPropertyChanged(nameof(ShowSelectedWindowActiveIndicator));
             OnPropertyChanged(nameof(ObservationPanelSubtitle));
+            ReconcileObservationTargetsAfterSnapshot();
         }
         finally
         {
@@ -439,6 +442,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
                 await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: false).ConfigureAwait(false);
             }
+            else if (IsBrowserApplicationGroup(app))
+            {
+                await RefreshBrowserObservationCoreAsync(forceUia: SelectedWindow?.IsActive == true).ConfigureAwait(false);
+            }
 
             if (SelectedWindow is not null)
                 await AnalyzeSelectedWindowAsync().ConfigureAwait(false);
@@ -456,6 +463,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ObservationPanelSubtitle));
         OnPropertyChanged(nameof(HasSelectedWindow));
         OnPropertyChanged(nameof(ShowSelectedWindowActiveIndicator));
+        OnPropertyChanged(nameof(ShowGenericObservationPanel));
         if (_suppressSelectionSideEffects)
             return;
 

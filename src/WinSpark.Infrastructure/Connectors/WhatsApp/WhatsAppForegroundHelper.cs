@@ -17,11 +17,52 @@ internal static class WhatsAppForegroundHelper
     public static long CaptureWinSparkRestoreHandle()
     {
         var main = Process.GetCurrentProcess().MainWindowHandle.ToInt64();
-        if (main > 0)
+        if (main > 0 && WindowActionNativeMethods.IsWindow(new IntPtr(main)))
             return main;
+
+        var currentPid = (uint)Process.GetCurrentProcess().Id;
+        long titled = 0;
+        long anyVisible = 0;
+        NativeMethods.EnumWindows((hWnd, _) =>
+        {
+            if (!NativeMethods.IsWindowVisible(hWnd))
+                return true;
+
+            NativeMethods.GetWindowThreadProcessId(hWnd, out var pid);
+            if (pid != currentPid)
+                return true;
+
+            anyVisible = hWnd.ToInt64();
+            var title = GetWindowTitle(hWnd);
+            if (title.Contains("winspark", StringComparison.OrdinalIgnoreCase))
+            {
+                titled = hWnd.ToInt64();
+                return false;
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        if (titled > 0)
+            return titled;
+
+        if (anyVisible > 0)
+            return anyVisible;
 
         var foreground = NativeMethods.GetForegroundWindow();
         return IsWinSparkForeground(foreground) ? foreground.ToInt64() : 0;
+    }
+
+    public static (long WinSparkHandle, long PreviousForeground) CaptureBriefCaptureForegroundState() =>
+        (CaptureWinSparkRestoreHandle(), CaptureForegroundHandle());
+
+    public static bool RestoreWinSparkAfterBriefCapture(long winSparkHandle, long previousForeground = 0)
+    {
+        if (TryRestoreWinSpark(winSparkHandle, previousForeground))
+            return true;
+
+        Thread.Sleep(120);
+        return TryRestoreWinSpark(winSparkHandle, previousForeground);
     }
 
     public static bool TryRestoreWinSpark(long winSparkHandle, long previousForeground = 0)
@@ -322,6 +363,12 @@ internal static class WhatsAppForegroundHelper
                 WindowActionNativeMethods.AllowSetForegroundWindow(targetProcessId);
 
             WindowActionNativeMethods.AllowSetForegroundWindow((uint)Process.GetCurrentProcess().Id);
+
+            if (targetProcessId > 0 &&
+                targetProcessId == (uint)Process.GetCurrentProcess().Id)
+            {
+                TapMenuKeyForForeground();
+            }
 
             if (NativeMethods.IsIconic(target))
                 WindowActionNativeMethods.ShowWindow(target, WindowActionNativeMethods.SW_RESTORE);

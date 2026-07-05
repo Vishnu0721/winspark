@@ -1,37 +1,71 @@
-﻿winSpark â€” tester package (built 20260705-1312)
-==========================================
+﻿winSpark - tester instructions
+==============================
 
 REQUIREMENTS
   - Windows 10 (19041+) or Windows 11, 64-bit
   - WhatsApp Desktop installed, logged in, window visible (not minimized)
   - Run only ONE winSpark instance at a time
-  - Display scale 100%-150% recommended; keep WhatsApp reasonably sized
 
-INSTALL
-  1. Unzip this folder anywhere (e.g. C:\Tools\winSpark-test)
-  2. Run winSpark.exe (no .NET install needed â€” self-contained)
+----------------------------------------------------------------------
+1. INSTALL
+----------------------------------------------------------------------
 
-WHATSAPP MONITOR â€” QUICK TEST (groups + contacts)
-  1. Open WhatsApp Desktop first
-  2. In winSpark left panel, select WhatsApp
-  3. Refresh chats â†’ pick OR type exact chat name as shown in WhatsApp
-  4. Verify binding (chat) â€” wait for green check
-  5. Webhook URL: http://localhost:5001/webhook/YourChatName
-     (use your exact chat name; spaces become %20 in URL)
-  6. Verify binding (webhook) â€” wait for green check
-  7. Enable Monitoring toggle
-  8. Expand "Local mock API (testing)" â†’ type a message â†’ Queue test message
-  9. Activity log should show [Message] Received â†’ [Send] Delivered
+  Unzip winSpark-test-win-x64.zip anywhere, then:
 
-TEST BOTH
-  - One GROUP (e.g. your team group)
-  - One CONTACT (1:1 chat)
-  Re-verify each chat name on YOUR WhatsApp account (names differ per user).
+    cd C:\Tools\winSpark-test
+    .\winSpark.exe
 
-TROUBLESHOOTING
-  - Verify fails: use exact sidebar/search name; chat must exist on your account
-  - Send fails: keep WhatsApp open; do not click away during send
-  - Port 5001 busy: close other winSpark instances
-  - After send, if you closed the chat in WhatsApp, next message will reopen automatically
+  Or double-click winSpark.exe in File Explorer.
 
-Support build: 20260705-1312
+----------------------------------------------------------------------
+2. WHATSAPP MONITOR - UI TEST (groups + contacts)
+----------------------------------------------------------------------
+
+  1. Open WhatsApp Desktop first.
+  2. In winSpark left panel, select WhatsApp.
+  3. Refresh chats -> pick OR type exact chat name.
+  4. Verify binding (chat) -> green check.
+  5. Webhook URL examples:
+       http://localhost:5001/webhook/Infosys
+       http://localhost:5001/webhook/Varshith%20CSE-C
+     (spaces in names = %20)
+  6. Verify binding (webhook) -> green check (HTTP 200 OK).
+  7. Enable Monitoring toggle.
+  8. Expand "Local mock API (testing)" -> type message -> Queue test message.
+  9. Activity log: [Message] Received -> [Send] Delivered.
+
+  Test ONE group and ONE contact on your own WhatsApp account.
+
+----------------------------------------------------------------------
+3. OPTIONAL - COMMAND-LINE TEST
+----------------------------------------------------------------------
+
+  Queue message (replace chat name):
+
+    Invoke-RestMethod -Uri "http://localhost:5001/api/inject/Infosys" `
+      -Method POST -Body "Hello from command line test"
+
+  Poll webhook:
+
+    Invoke-RestMethod -Uri "http://localhost:5001/webhook/Infosys" -Method GET
+
+  Using curl:
+
+    curl.exe -X POST "http://localhost:5001/api/inject/Infosys" -d "Hello from curl"
+    curl.exe "http://localhost:5001/webhook/Infosys"
+
+----------------------------------------------------------------------
+4. SECOND MESSAGE (chat closed)
+----------------------------------------------------------------------
+
+  After first send succeeds, close the chat in WhatsApp, queue another
+  message - winSpark should reopen the chat and send again.
+
+----------------------------------------------------------------------
+5. TROUBLESHOOTING
+----------------------------------------------------------------------
+
+  - Verify fails: exact WhatsApp name; chat must exist on your account
+  - Send fails: keep WhatsApp in foreground during send
+  - Port 5001 busy: close all winSpark instances and restart
+  - SmartScreen: More info -> Run anyway

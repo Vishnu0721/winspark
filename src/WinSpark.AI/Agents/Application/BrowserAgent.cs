@@ -1,10 +1,10 @@
-using System.Text.RegularExpressions;
 using WinSpark.Domain.Constants;
 using WinSpark.Domain.Interfaces.AI;
 using WinSpark.Domain.Interfaces.Engines;
 using WinSpark.Domain.Models.Agents;
 using WinSpark.Domain.Models.AI;
 using WinSpark.Domain.Models.Automation;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.AI.Agents.Application;
 
@@ -13,10 +13,6 @@ public sealed class BrowserAgent : ApplicationAgentBase
     public const string Id = "browser-agent";
 
     private readonly IWindowDiscoveryEngine _discoveryEngine;
-    private static readonly HashSet<string> SensitiveDomains = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "bank", "paypal", "chase", "wellsfargo", "login", "signin", "auth"
-    };
 
     public BrowserAgent(IWindowDiscoveryEngine discoveryEngine, IAISafetyService safetyService) : base(safetyService)
     {
@@ -53,9 +49,7 @@ public sealed class BrowserAgent : ApplicationAgentBase
             });
         }
 
-        var domain = ExtractDomain(browserWindow.Title);
-        var page = ExtractPage(browserWindow.Title);
-        var browserName = browserWindow.ProcessName.Equals("msedge", StringComparison.OrdinalIgnoreCase) ? "Edge" : "Chrome";
+        var (page, domain, browserName) = BrowserTitleRules.ParseTitle(browserWindow.Title, browserWindow.ProcessName);
         var domainDisplay = string.IsNullOrEmpty(domain) ? "URL unavailable" : domain;
         var openWindows = snapshot?.Windows.Count(w => SupportsProcess(w.ProcessName)) ?? 0;
 
@@ -74,7 +68,7 @@ public sealed class BrowserAgent : ApplicationAgentBase
                 ["url"] = domainDisplay,
                 ["openBrowserWindows"] = openWindows.ToString()
             },
-            Summary = $"{browserName}: {page} — {domainDisplay} ({openWindows} window(s))"
+            Summary = BrowserTitleRules.BuildSummary(browserName, page, domainDisplay, "title")
         });
     }
 
@@ -86,8 +80,8 @@ public sealed class BrowserAgent : ApplicationAgentBase
 
         if (browserWindow is not null)
         {
-            var domain = ExtractDomain(browserWindow.Title);
-            if (SensitiveDomains.Any(s => domain.Contains(s, StringComparison.OrdinalIgnoreCase)))
+            var domain = BrowserTitleRules.ExtractDomainFromTitle(browserWindow.Title);
+            if (BrowserTitleRules.IsSensitiveDomain(domain))
             {
                 recommendations.Add(CreateRecommendation(AgentId, "Security",
                     "Sensitive site detected",
@@ -96,7 +90,7 @@ public sealed class BrowserAgent : ApplicationAgentBase
             }
 
             recommendations.Add(CreateRecommendation(AgentId, "Productivity",
-                $"Active browsing: {ExtractPage(browserWindow.Title)}",
+                $"Active browsing: {BrowserTitleRules.ExtractPageTitle(browserWindow.Title)}",
                 "Consider bookmarking frequently visited pages or creating a workflow automation.",
                 0.6));
         }
@@ -150,45 +144,5 @@ public sealed class BrowserAgent : ApplicationAgentBase
                 }
             }
         ]);
-    }
-
-    private static readonly Dictionary<string, string> KnownPageDomains = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Example Domain"] = "example.com",
-        ["Example"] = "example.com",
-        ["Google"] = "google.com",
-        ["Gmail"] = "mail.google.com",
-        ["YouTube"] = "youtube.com",
-        ["GitHub"] = "github.com",
-        ["Microsoft"] = "microsoft.com"
-    };
-
-    private static string ExtractDomain(string title)
-    {
-        if (string.IsNullOrWhiteSpace(title))
-            return string.Empty;
-
-        var match = Regex.Match(title, @"([a-zA-Z0-9][-a-zA-Z0-9]*\.[a-zA-Z]{2,})");
-        if (match.Success)
-            return match.Groups[1].Value;
-
-        var urlMatch = Regex.Match(title, @"https?://([^/\s]+)", RegexOptions.IgnoreCase);
-        if (urlMatch.Success)
-            return urlMatch.Groups[1].Value;
-
-        var page = ExtractPage(title);
-        if (!string.IsNullOrEmpty(page) && KnownPageDomains.TryGetValue(page, out var known))
-            return known;
-
-        return string.Empty;
-    }
-
-    private static string ExtractPage(string title)
-    {
-        if (string.IsNullOrWhiteSpace(title))
-            return string.Empty;
-
-        var parts = title.Split([" - ", " | ", " — "], StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length > 0 ? parts[0].Trim() : title;
     }
 }

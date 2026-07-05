@@ -17,4 +17,16 @@ public sealed class WindowObservationSelectionTests
     {
         Assert.Equal(expected, WhatsAppWindowTitles.IsObservationTarget(processName, windowTitle));
     }
+
+    [Theory]
+    [InlineData("chrome.exe", "Inbox - Google Chrome", true)]
+    [InlineData("msedgewebview2", "Msedgewebview2 - (4) WhatsApp", false)]
+    [InlineData("chrome", "(4) WhatsApp", false)]
+    [InlineData("Cursor", "winspark - Cursor", false)]
+    [InlineData("", "Example - Google Chrome", true)]
+    [InlineData("unknown.exe", "React tutorial - Google Chrome", true)]
+    public void IsBrowserObservationTarget_DetectsSupportedBrowsers(string processName, string windowTitle, bool expected)
+    {
+        Assert.Equal(expected, BrowserObservationRules.IsObservationTarget(processName, windowTitle));
+    }
 }

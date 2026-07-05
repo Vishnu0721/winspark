@@ -36,4 +36,8 @@ public interface IWhatsAppGroupSender
     /// <summary>Recent chats for the picker (UIA grid first, OCR sidebar fallback).</summary>
     Task<IReadOnlyList<WhatsAppSidebarChatInfo>> ListPickableChatsAsync(
         CancellationToken cancellationToken = default);
+
+    (long WinSparkHandle, long PreviousForeground) CaptureBriefCaptureForegroundState();
+
+    void RestoreWinSparkAfterBriefCapture(long winSparkHandle, long previousForeground = 0);
 }

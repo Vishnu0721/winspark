@@ -805,12 +805,13 @@ internal static class WhatsAppUnreadChatListParser
     public static IReadOnlyList<WhatsAppParsedChatRow> ParseVisibleChatRows(
         OcrExtractionResult ocr,
         int regionWidth,
-        int regionHeight)
+        int regionHeight,
+        bool fullWindowLayout = false)
     {
         if (!HasRecognizedContent(ocr) || regionWidth <= 0 || regionHeight <= 0)
             return [];
 
-        return ParseChatRows(ocr.Lines, regionWidth, regionHeight, navSplitRatio: 0.0, unreadOnly: false);
+        return ParseChatRows(ocr.Lines, regionWidth, regionHeight, navSplitRatio: 0.0, unreadOnly: false, fullWindowLayout);
     }
 
     /// <summary>
@@ -960,7 +961,7 @@ internal static class WhatsAppUnreadChatListParser
                 ? FilterChatListLines(lines, regionWidth, regionHeight)
                 : lines.Where(l => !string.IsNullOrWhiteSpace(l.Text)).ToList();
 
-        var parsed = ParseUnreadChats(filtered, expectedTotal: 0, regionWidth, regionHeight);
+        var parsed = ParseUnreadChats(filtered, expectedTotal: 0, regionWidth, regionHeight, includeReadChats: !unreadOnly);
         var chats = parsed
             .Select(c => new WhatsAppParsedChatRow
             {
@@ -983,7 +984,8 @@ internal static class WhatsAppUnreadChatListParser
         IReadOnlyList<RecognizedTextLine> ocrLines,
         int expectedTotal,
         int windowWidth = 0,
-        int windowHeight = 0)
+        int windowHeight = 0,
+        bool includeReadChats = false)
     {
         Log.Debug("[ChatParser] Raw OCR line count: {Total}", ocrLines.Count);
         foreach (var line in ocrLines)
@@ -995,7 +997,7 @@ internal static class WhatsAppUnreadChatListParser
         var result = new List<UnreadChatInfo>();
         foreach (var group in groups)
         {
-            var extracted = ExtractChatFromGroup(group, windowWidth);
+            var extracted = ExtractChatFromGroup(group, windowWidth, includeReadChats);
             if (extracted is null)
                 continue;
 
@@ -1053,7 +1055,8 @@ internal static class WhatsAppUnreadChatListParser
 
     private static UnreadChatInfo? ExtractChatFromGroup(
         IReadOnlyList<RecognizedTextLine> group,
-        int windowWidth)
+        int windowWidth,
+        bool includeReadChats = false)
     {
         if (group.Count == 0)
             return null;
@@ -1079,38 +1082,41 @@ internal static class WhatsAppUnreadChatListParser
                 unreadCount = n;
         }
 
-        if (unreadCount <= 0)
+        if (!includeReadChats && unreadCount <= 0)
             return null;
 
         string? chatName = null;
         RecognizedTextLine? nameLine = null;
 
-        if (texts.Count > 0 && IsUnreadCount(texts[0]) && !IsTimestamp(texts[0]))
+        foreach (var line in ordered)
         {
-            for (var i = 1; i < ordered.Count; i++)
+            var text = line.Text.Trim();
+            if (IsTimestamp(text))
             {
-                var text = ordered[i].Text.Trim();
-                if (!IsValidParserName(text))
-                    continue;
+                if (chatName is not null)
+                    break;
 
-                chatName = CleanChatName(text);
-                nameLine = ordered[i];
-                break;
+                continue;
             }
-        }
 
-        if (chatName is null)
-        {
-            foreach (var line in ordered)
+            if (IsUnreadCount(text) && chatName is null)
+                continue;
+
+            if (!IsValidParserName(text))
+                continue;
+
+            var cleaned = CleanChatName(text);
+            if (chatName is null)
             {
-                var text = line.Text.Trim();
-                if (!IsValidParserName(text))
-                    continue;
-
-                chatName = CleanChatName(text);
+                chatName = cleaned;
                 nameLine = line;
-                break;
+                continue;
             }
+
+            if (!WhatsAppChatNameRules.PickerLabelsReferToSameChat(chatName, cleaned))
+                break;
+
+            chatName = WhatsAppChatNameRules.PreferLongerPickerLabel(chatName, cleaned);
         }
 
         if (string.IsNullOrWhiteSpace(chatName))

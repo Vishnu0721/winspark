@@ -22,9 +22,12 @@
             <local:WhatsAppCommandPanel DataContext="{Binding}"
                                         Visibility="{Binding SelectedAppIsWhatsApp, Converter={StaticResource BoolToVisibility}}"/>
 
+            <local:BrowserObservationPanel DataContext="{Binding}"
+                                           Visibility="{Binding SelectedAppIsBrowser, Converter={StaticResource BoolToVisibility}}"/>
+
             <Border Style="{DynamicResource CardBorderStyle}"
                     Padding="20"
-                    Visibility="{Binding SelectedAppIsWhatsApp, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                    Visibility="{Binding ShowGenericObservationPanel, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <TextBlock Text="Window monitor details"
                                FontSize="16"

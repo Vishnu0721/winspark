@@ -313,9 +313,9 @@ internal static class WhatsAppKeyboardAutomation
         Thread.Sleep(80);
         SendVirtualKey(0x2E); // Delete — empties the query, restoring the full list
         Thread.Sleep(120);
-        // Escape while the search box is focused clears/exits search focus without
-        // closing a conversation; the sidebar now shows the full chat list.
-        SendVirtualKey(VkEscape);
+        // Never click the chat-list center — that hits a visible row and opens a chat.
+        // Re-focus the Chats nav icon instead (read-only, refresh-safe).
+        WhatsAppLayoutClickHelper.TryClickNavChatsSafe(windowHandle);
         Thread.Sleep(200);
     }
 

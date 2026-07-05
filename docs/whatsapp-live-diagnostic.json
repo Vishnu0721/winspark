@@ -1,5 +1,5 @@
 {
-  "ranAtUtc": "2026-07-05T07:31:48.4462834Z",
+  "ranAtUtc": "2026-07-05T12:30:57.9919522Z",
   "whatsAppRunning": true,
   "mainWindowTitle": "WhatsApp",
   "agentContext": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
@@ -17,19 +17,10 @@
   ],
   "sidebar": {
     "Success": true,
-    "UnreadChatCount": 2,
-    "Source": "TieredScan\u002BLeftPanelOCR\u002BGreenBadge\u002B2Chats",
-    "FailureReason": null,
-    "chatNames": [
-      {
-        "ChatName": "Infosys",
-        "UnreadCount": 1
-      },
-      {
-        "ChatName": "Prava Ilika",
-        "UnreadCount": 1
-      }
-    ]
+    "UnreadChatCount": 1,
+    "Source": "TieredScan\u002BChatListFallback\u002BGreenBadge",
+    "FailureReason": "Unread count detected \u2014 chat names not resolved. Keep WhatsApp chat list visible and Refresh.",
+    "chatNames": []
   },
   "capture": {
     "ChatName": "WhatsApp",

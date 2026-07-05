@@ -15,6 +15,10 @@ internal static class WhatsAppLayoutClickHelper
         ["ComposeArea"] = (0.28, 0.80, 0.72, 0.20),
     };
 
+    /// <summary>Left nav Chats icon — safe during refresh (does not hit a chat row).</summary>
+    public static bool TryClickNavChatsSafe(long windowHandle) =>
+        TryClickWindowRelative(windowHandle, 0.025, 0.10);
+
     public static bool TryClickComposeInputSafe(long windowHandle)
     {
         // Bottom-center of the right pane — "Type a message" row, below message bubbles/URLs.

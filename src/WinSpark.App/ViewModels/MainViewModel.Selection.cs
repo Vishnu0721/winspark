@@ -22,9 +22,13 @@ public partial class MainViewModel
     public string ObservationPanelSubtitle =>
         SelectedAppIsWhatsApp
             ? "Configure webhook polling and automatic message sending."
-            : SelectedWindow is null
-                ? "Select a window on the left — choose WhatsApp to set up automation."
-                : $"{SelectedWindow.FriendlyName} — webhook automation is available for WhatsApp.";
+            : SelectedAppIsBrowser
+                ? "Read-only Chrome context from title and address bar (UIA when focused)."
+                : SelectedWindow is null
+                    ? "Select a window on the left — choose WhatsApp to set up automation."
+                    : $"{SelectedWindow.FriendlyName} — webhook automation is available for WhatsApp.";
+
+    public bool ShowGenericObservationPanel => !SelectedAppIsWhatsApp && !SelectedAppIsBrowser;
 
     public bool ShowSelectedWindowActiveIndicator => SelectedWindow?.IsActive == true;
 
@@ -159,11 +163,16 @@ public partial class MainViewModel
             return;
 
         UpdateWhatsAppSelectionState(SelectedWindow.ProcessName, SelectedWindow.Title);
+        UpdateBrowserSelectionState(SelectedWindow.ProcessName, SelectedWindow.Title);
 
-        if (!SelectedAppIsWhatsApp)
+        if (SelectedAppIsWhatsApp)
+        {
+            _ = BootstrapWhatsAppCommandPanelAsync();
             return;
+        }
 
-        _ = BootstrapWhatsAppCommandPanelAsync();
+        if (SelectedAppIsBrowser)
+            _ = RefreshBrowserObservationCoreAsync(forceUia: SelectedWindow.IsActive);
     }
 
     private void OnWindowActivatedEvent(Domain.Entities.EventEntity evt)

@@ -291,6 +291,33 @@ public sealed class WhatsAppUnreadChatListParserTests
     }
 
     [Fact]
+    public void ParseVisibleChatRows_IncludesChatsWithoutUnreadBadge()
+    {
+        var lines = new List<RecognizedTextLine>
+        {
+            Line("Varshith CSE-C", 80, 100, 160, 20),
+            Line("6:42 am", 180, 115, 60, 18),
+            Line("You: Ok sir", 80, 130, 200, 18),
+            Line("Pravallika", 80, 180, 140, 20),
+            Line("Yesterday", 180, 195, 80, 18),
+            Line("See you", 80, 210, 120, 18)
+        };
+
+        var ocr = new OcrExtractionResult
+        {
+            Success = true,
+            Text = string.Join('\n', lines.Select(l => l.Text)),
+            Lines = lines
+        };
+
+        var result = WhatsAppUnreadChatListParser.ParseVisibleChatRows(ocr, 320, 800);
+
+        Assert.Equal(2, result.Count);
+        Assert.Contains(result, c => c.ChatName == "Varshith CSE-C" && c.UnreadCount == 0);
+        Assert.Contains(result, c => c.ChatName == "Pravallika" && c.UnreadCount == 0);
+    }
+
+    [Fact]
     public void ParseUnreadChats_SkipsChatsWithNoUnreadBadge()
     {
         var lines = new List<RecognizedTextLine>

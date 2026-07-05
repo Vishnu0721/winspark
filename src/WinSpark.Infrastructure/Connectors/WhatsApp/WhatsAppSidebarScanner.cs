@@ -289,6 +289,7 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
         }
 
         var previousForeground = WhatsAppForegroundHelper.CaptureForegroundHandle();
+        var winSparkHandle = WhatsAppForegroundHelper.CaptureWinSparkRestoreHandle();
         string? diagnosticImagePath = null;
 
         try
@@ -560,7 +561,7 @@ public sealed class WhatsAppSidebarScanner : IWhatsAppSidebarScanner
 
         {
 
-            WhatsAppForegroundHelper.TryRestoreForeground(previousForeground);
+            WhatsAppForegroundHelper.RestoreWinSparkAfterBriefCapture(winSparkHandle, previousForeground);
 
         }
 

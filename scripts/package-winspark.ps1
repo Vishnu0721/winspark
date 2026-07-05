@@ -16,6 +16,13 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -ne 0) { throw "Build failed." }
 }
 
+$TestsProject = Join-Path $Root "tests\WinSpark.Tests\WinSpark.Tests.csproj"
+Write-Host "==> Running WhatsApp stability tests..." -ForegroundColor Cyan
+dotnet test $TestsProject -c Release --no-build `
+    --filter "FullyQualifiedName~WhatsAppChatNameRules|FullyQualifiedName~WhatsAppRefreshPickerStability|FullyQualifiedName~WhatsAppPortableLayout|FullyQualifiedName~LiveConversationReadyForPaste|FullyQualifiedName~WhatsAppChatOpen|FullyQualifiedName~WhatsAppUnreadChatListParser" `
+    --verbosity minimal
+if ($LASTEXITCODE -ne 0) { throw "WhatsApp stability tests failed — fix before packaging." }
+
 Write-Host "==> Publishing self-contained win-x64 to $OutDir ..." -ForegroundColor Cyan
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
 dotnet publish $AppProject `
@@ -38,7 +45,7 @@ if (Test-Path $PluginsSrc) {
 }
 
 $TestersTxt = @"
-winSpark — tester package (built $Version)
+winSpark - tester package (built $Version)
 ==========================================
 
 REQUIREMENTS
@@ -46,35 +53,149 @@ REQUIREMENTS
   - WhatsApp Desktop installed, logged in, window visible (not minimized)
   - Run only ONE winSpark instance at a time
   - Display scale 100%-150% recommended; keep WhatsApp reasonably sized
+  - Use chat names from YOUR WhatsApp account (names differ on every PC)
 
-INSTALL
-  1. Unzip this folder anywhere (e.g. C:\Tools\winSpark-test)
-  2. Run winSpark.exe (no .NET install needed — self-contained)
+----------------------------------------------------------------------
+WORKS THE SAME ON OTHER PCs (portability)
+----------------------------------------------------------------------
 
-WHATSAPP MONITOR — QUICK TEST (groups + contacts)
-  1. Open WhatsApp Desktop first
-  2. In winSpark left panel, select WhatsApp
-  3. Refresh chats → pick OR type exact chat name as shown in WhatsApp
-  4. Verify binding (chat) — wait for green check
-  5. Webhook URL: http://localhost:5001/webhook/YourChatName
-     (use your exact chat name; spaces become %20 in URL)
-  6. Verify binding (webhook) — wait for green check
-  7. Enable Monitoring toggle
-  8. Expand "Local mock API (testing)" → type a message → Queue test message
-  9. Activity log should show [Message] Received → [Send] Delivered
+  winSpark does not ship a fixed chat list — each account has different
+  groups and contacts. On any machine the flow is identical:
 
-TEST BOTH
-  - One GROUP (e.g. your team group)
-  - One CONTACT (1:1 chat)
-  Re-verify each chat name on YOUR WhatsApp account (names differ per user).
+    Refresh chats -> pick or type YOUR chat name -> Verify binding (x2)
+    -> enable Monitoring -> queue test message
 
-TROUBLESHOOTING
-  - Verify fails: use exact sidebar/search name; chat must exist on your account
-  - Send fails: keep WhatsApp open; do not click away during send
-  - Port 5001 busy: close other winSpark instances
-  - After send, if you closed the chat in WhatsApp, next message will reopen automatically
+  For reliable results on any PC:
+    - Open WhatsApp on the "Chats" tab (full list visible, not search)
+    - Do not minimize WhatsApp during Refresh, Verify, or Send
+    - After "Refresh chats", winSpark should return to the front automatically
+    - If a name looks clipped in the picker, type the full name from WhatsApp
+    - Verify/send use the name you typed — they do not depend on OCR alone
 
-Support build: $Version
+  Display: 1920x1080 or 1366x768 with 100%-125% scale is tested; very small
+  or maximized-on-4K windows may need a slightly larger WhatsApp window.
+
+----------------------------------------------------------------------
+1. INSTALL (PowerShell or File Explorer)
+----------------------------------------------------------------------
+
+  Unzip the file you received, then open PowerShell in that folder:
+
+    cd C:\Tools\winSpark-test
+    .\winSpark.exe
+
+  (Change the path to wherever you unzipped.)
+
+  Or: double-click winSpark.exe in File Explorer.
+
+  No .NET SDK install needed - this build is self-contained.
+
+----------------------------------------------------------------------
+2. WHATSAPP MONITOR - UI TEST (groups + contacts)
+----------------------------------------------------------------------
+
+  Before starting: open WhatsApp Desktop and keep it logged in.
+
+  A. Select WhatsApp in the winSpark left panel (Active Windows).
+
+  B. Chat to track
+     - Click "Refresh chats"
+     - Pick a chat from the list OR type the EXACT name shown in WhatsApp
+     - Click "Verify binding" -> wait for green check
+
+  C. Webhook URL (GET)
+     - Example for a contact "Varshith CSE-C":
+         http://localhost:5001/webhook/Varshith%20CSE-C
+     - Example for a group "Infosys":
+         http://localhost:5001/webhook/Infosys
+     - Spaces in names become %20 in the URL
+     - Click "Verify binding" -> wait for green check (HTTP 200 OK)
+
+  D. Enable the Monitoring toggle (needs both green checks).
+
+  E. Queue a test message
+     - Expand "Local mock API (testing)"
+     - Type your message in the text box
+     - Click "Queue test message"
+
+  F. Check Activity log (bottom of panel):
+       [Message] Received ...
+       [Send] Delivered ...   (or "Sent - delivery unconfirmed")
+
+  G. Repeat steps B-F for:
+     - ONE group chat
+     - ONE normal contact (1:1 chat)
+
+  Important: use chat names from YOUR WhatsApp account, not someone else's.
+
+----------------------------------------------------------------------
+3. OPTIONAL - COMMAND-LINE TEST (after monitoring is enabled)
+----------------------------------------------------------------------
+
+  Replace YourChatName with your exact chat name (URL-encoded if spaces).
+
+  Queue a message via local mock API:
+
+    Invoke-RestMethod -Uri "http://localhost:5001/api/inject/YourChatName" `
+      -Method POST -Body "Hello from command line test"
+
+  Example (contact with space):
+
+    Invoke-RestMethod -Uri "http://localhost:5001/api/inject/Varshith%20CSE-C" `
+      -Method POST -Body "Hello from command line test"
+
+  Poll webhook manually (usually winSpark polls every 3 seconds):
+
+    Invoke-RestMethod -Uri "http://localhost:5001/webhook/YourChatName" -Method GET
+
+  Example:
+
+    Invoke-RestMethod -Uri "http://localhost:5001/webhook/Infosys" -Method GET
+
+  Using curl.exe instead:
+
+    curl.exe -X POST "http://localhost:5001/api/inject/Infosys" -d "Hello from curl"
+    curl.exe "http://localhost:5001/webhook/Infosys"
+
+----------------------------------------------------------------------
+4. SECOND MESSAGE TEST (chat closed)
+----------------------------------------------------------------------
+
+  1. Send a first message successfully (steps above).
+  2. In WhatsApp, close the chat (go back to chat list).
+  3. Queue another test message in winSpark.
+  4. winSpark should reopen the chat and send again.
+     Activity log should show [Send] success, not a reopen failure.
+
+----------------------------------------------------------------------
+5. TROUBLESHOOTING
+----------------------------------------------------------------------
+
+  Verify chat fails:
+    - Use the exact name from WhatsApp search/sidebar
+    - Chat must exist on your logged-in account
+
+  Verify webhook fails:
+    - winSpark must be running (mock API on port 5001)
+    - Only one winSpark instance open
+
+  Send fails:
+    - Keep WhatsApp visible; do not switch apps during send
+    - Re-verify both bindings (chat + webhook), then try again
+
+  Refresh chats shows wrong or empty list:
+    - WhatsApp must be on Chats tab with several rows visible
+    - Click Refresh again; winSpark should come back to front when done
+    - Type the exact WhatsApp name manually if the picker label is clipped
+
+  Port 5001 busy:
+    - Close all winSpark windows, wait 5 seconds, restart
+
+  SmartScreen / blocked exe:
+    - Click "More info" -> "Run anyway" (unsigned local build)
+
+----------------------------------------------------------------------
+Build: $Version
 "@
 
 Set-Content -Path (Join-Path $OutDir "TESTERS.txt") -Value $TestersTxt -Encoding UTF8

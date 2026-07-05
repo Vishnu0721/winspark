@@ -15,12 +15,71 @@ public sealed class WhatsAppChatNameRulesTests
     }
 
     [Theory]
+    [InlineData("v' doing")]
+    [InlineData("✓✓ doing")]
+    [InlineData("ok sir")]
+    public void IsPickableChatName_RejectsSidebarPreviewNoise(string name)
+    {
+        Assert.False(WhatsAppChatNameRules.IsPickableChatName(name));
+    }
+
+    [Theory]
+    [InlineData("nfosys", "Infosys")]
+    [InlineData("pravallika", "Pravallika")]
+    public void NormalizePickableChatName_RecoversCommonOcrTypos(string input, string expected)
+    {
+        Assert.Equal(expected, WhatsAppChatNameRules.NormalizePickableChatName(input));
+    }
+
+    [Theory]
+    [InlineData("Novus Tech Gr", "Novus Tech Group", "Novus Tech Group")]
+    [InlineData("Novus Tec...", "Novus Tech Group", "Novus Tech Group")]
+    [InlineData("KTC JOBS ...", "KTC JOBS 2024", "KTC JOBS 2024")]
+    [InlineData("Pravallika", "Pravallika", "Pravallika")]
+    public void PreferLongerPickerLabel_KeepsFullSidebarTitle(string left, string right, string expected)
+    {
+        Assert.Equal(expected, WhatsAppChatNameRules.PreferLongerPickerLabel(left, right));
+        Assert.Equal(expected, WhatsAppChatNameRules.PreferLongerPickerLabel(right, left));
+    }
+
+    [Theory]
+    [InlineData("Novus Tech Gr", "Novus Tech Group")]
+    [InlineData("KTC JOBS", "KTC JOBS 2024")]
+    public void PickerLabelsReferToSameChat_RecognizesTruncatedSidebarTitles(string shorter, string longer)
+    {
+        Assert.True(WhatsAppChatNameRules.PickerLabelsReferToSameChat(shorter, longer));
+    }
+
+    [Theory]
     [InlineData("11:04 am")]
     [InlineData("Yesterday")]
     [InlineData("Chats")]
+    [InlineData("Q Search or start a new chat")]
+    [InlineData("Search or start new chat")]
+    [InlineData("S) WhatsApp")]
+    [InlineData("(3) WhatsApp")]
+    [InlineData("WhatsApp")]
+    [InlineData("its Ok thank u")]
     public void IsPickableChatName_RejectsSidebarNoise(string name)
     {
         Assert.False(WhatsAppChatNameRules.IsPickableChatName(name));
+    }
+
+    [Theory]
+    [InlineData("ntosys", "Infosys")]
+    [InlineData("ravallika", "Pravallika")]
+    [InlineData("Novus Tech Gr", "Novus Tech Group")]
+    public void IsRedundantPickerLabel_DetectsOcrFragments(string candidate, string kept)
+    {
+        Assert.True(WhatsAppChatNameRules.IsRedundantPickerLabel(candidate, kept));
+    }
+
+    [Theory]
+    [InlineData("Pravallika", "Varshith CSE-C")]
+    [InlineData("Infosys", "Novus Tech Group")]
+    public void IsRedundantPickerLabel_KeepsDistinctChats(string candidate, string kept)
+    {
+        Assert.False(WhatsAppChatNameRules.IsRedundantPickerLabel(candidate, kept));
     }
 
     [Theory]

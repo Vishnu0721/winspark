@@ -64,6 +64,89 @@ internal static class WhatsAppChatListUiAutomation
 
 
 
+    internal static string ResolveBestPickableLabel(AutomationElement element)
+    {
+        string? best = null;
+        foreach (var candidate in EnumeratePickableNameCandidates(element))
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+                continue;
+
+            best = best is null
+                ? candidate
+                : WhatsAppChatNameRules.PreferLongerPickerLabel(best, candidate);
+        }
+
+        return best ?? string.Empty;
+    }
+
+
+
+    private static IEnumerable<string> EnumeratePickableNameCandidates(AutomationElement element)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var raw in CollectRawPickableCandidates(element))
+        {
+            if (!seen.Add(raw))
+                continue;
+
+            yield return raw;
+        }
+    }
+
+    private static IEnumerable<string> CollectRawPickableCandidates(AutomationElement element)
+    {
+        foreach (var candidate in GetTextCandidates(element))
+        {
+            var cleaned = TryCleanPickableCandidate(candidate);
+            if (cleaned is not null)
+                yield return cleaned;
+        }
+
+        foreach (var entry in CollectDescendantNameEntries(element))
+        {
+            var cleaned = TryCleanPickableCandidate(entry.Name);
+            if (cleaned is not null)
+                yield return cleaned;
+        }
+
+        var legacy = TryGetLegacyAccessible(element);
+        if (!string.IsNullOrWhiteSpace(legacy?.Name))
+        {
+            var cleaned = TryCleanPickableCandidate(legacy.Name);
+            if (cleaned is not null)
+                yield return cleaned;
+        }
+    }
+
+    private static string? TryCleanPickableCandidate(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var trimmed = raw.Trim();
+        if (BadgeRegex.IsMatch(trimmed) || TimeRegex.IsMatch(trimmed))
+            return null;
+
+        if (!WhatsAppUnreadChatListParser.IsLikelyChatName(trimmed) &&
+            !IsFallbackChatNameSegment(trimmed))
+        {
+            return null;
+        }
+
+        var cleaned = WhatsAppUnreadChatListParser.CleanChatName(trimmed);
+        if (string.IsNullOrWhiteSpace(cleaned) ||
+            !WhatsAppChatNameRules.IsPickableChatName(cleaned))
+        {
+            return null;
+        }
+
+        return cleaned;
+    }
+
+
+
     internal sealed record SearchResultRow(string ChatName, int ClickScreenX, int ClickScreenY, bool ActivatedViaUia);
 
 
@@ -870,33 +953,14 @@ internal static class WhatsAppChatListUiAutomation
 
         var names = entries.Select(e => e.Name).ToList();
 
-        LegacyAccessibleText? legacy = null;
+        var legacy = TryGetLegacyAccessible(item);
+
+        if (legacy?.Name is { Length: > 0 } legacyName)
+            names.Add(legacyName.Trim());
 
 
 
-        if (names.Count == 0)
-
-        {
-
-            legacy = TryGetLegacyAccessible(item);
-
-            if (legacy?.Name is { Length: > 0 } legacyName)
-
-            {
-
-                names.Add(legacyName.Trim());
-
-                if (!string.IsNullOrWhiteSpace(legacy.Description))
-
-                    names.Add(legacy.Description.Trim());
-
-            }
-
-        }
-
-
-
-        if (names.Count == 0)
+        if (names.Count == 0 && legacy is not null)
 
             return null;
 
@@ -948,21 +1012,31 @@ internal static class WhatsAppChatListUiAutomation
 
     {
 
-        if (names.Count == 0)
+        string? best = null;
 
-            return string.Empty;
+        foreach (var raw in names)
+
+        {
+
+            var cleaned = TryCleanPickableCandidate(raw);
+
+            if (cleaned is null)
+
+                continue;
 
 
 
-        var first = names[0].Trim();
+            best = best is null
 
-        if (WhatsAppUnreadChatListParser.IsLikelyChatName(first) || IsFallbackChatNameSegment(first))
+                ? cleaned
 
-            return WhatsAppUnreadChatListParser.CleanChatName(first);
+                : WhatsAppChatNameRules.PreferLongerPickerLabel(best, cleaned);
+
+        }
 
 
 
-        return ExtractChatName(names);
+        return best ?? string.Empty;
 
     }
 

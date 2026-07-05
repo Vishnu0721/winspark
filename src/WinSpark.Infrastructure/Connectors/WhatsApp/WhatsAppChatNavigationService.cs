@@ -83,7 +83,7 @@ public sealed class WhatsAppChatNavigationService
             cancellationToken).ConfigureAwait(false);
 
         await WhatsAppSidebarCaptureHelper.WaitForRenderAsync(cancellationToken).ConfigureAwait(false);
-        await Task.Delay(450, cancellationToken).ConfigureAwait(false);
+        await Task.Delay(650, cancellationToken).ConfigureAwait(false);
 
         var merged = new Dictionary<string, WhatsAppSidebarChatInfo>(StringComparer.OrdinalIgnoreCase);
 
@@ -91,13 +91,48 @@ public sealed class WhatsAppChatNavigationService
             () => ListRecentChatsSync(windowHandle),
             cancellationToken).ConfigureAwait(false);
         foreach (var row in uiaRows)
-            merged[row.ChatName.Trim()] = row;
+            MergePickableChat(merged, row);
 
         foreach (var row in await CaptureVisibleChatsFromOcrAsync(windowHandle, cancellationToken).ConfigureAwait(false))
-            merged.TryAdd(row.ChatName.Trim(), row);
+            MergePickableChat(merged, row);
 
         _logger.LogInformation("[ChatNav] Refresh picker merged {Count} chat(s)", merged.Count);
         return merged.Values.OrderBy(c => c.ChatName, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static void MergePickableChat(
+        Dictionary<string, WhatsAppSidebarChatInfo> merged,
+        WhatsAppSidebarChatInfo row)
+    {
+        var key = row.ChatName.Trim();
+        if (key.Length == 0)
+            return;
+
+        var existingKey = WhatsAppChatNameRules.FindPickableMergeKey(merged.Keys, key);
+        if (existingKey is null)
+        {
+            merged[key] = new WhatsAppSidebarChatInfo
+            {
+                ChatName = WhatsAppChatNameRules.NormalizePickableChatName(row.ChatName),
+                UnreadCount = row.UnreadCount,
+                ClickScreenX = row.ClickScreenX,
+                ClickScreenY = row.ClickScreenY
+            };
+            return;
+        }
+
+        var mergedRow = WhatsAppChatNameRules.MergePickableChatInfo(merged[existingKey], row);
+        mergedRow = new WhatsAppSidebarChatInfo
+        {
+            ChatName = WhatsAppChatNameRules.NormalizePickableChatName(mergedRow.ChatName),
+            UnreadCount = mergedRow.UnreadCount,
+            ClickScreenX = mergedRow.ClickScreenX,
+            ClickScreenY = mergedRow.ClickScreenY
+        };
+        if (!string.Equals(existingKey, mergedRow.ChatName, StringComparison.OrdinalIgnoreCase))
+            merged.Remove(existingKey);
+
+        merged[mergedRow.ChatName.Trim()] = mergedRow;
     }
 
     private async Task<IReadOnlyList<WhatsAppSidebarChatInfo>> CaptureVisibleChatsFromOcrAsync(
@@ -132,30 +167,57 @@ public sealed class WhatsAppChatNavigationService
             }
         }
 
-        if (rows.Count > 0 || !WhatsAppCaptureHandleResolver.TryGetScreenBounds(
+        if (WhatsAppCaptureHandleResolver.TryGetScreenBounds(
                 windowHandle,
                 out var screenRect2,
                 out var windowWidth,
                 out var windowHeight))
         {
-            return rows;
+            var leftPanelRegion = CaptureRegion.FromRelative(windowWidth, windowHeight, 0.0, 0.0, 0.32, 1.0);
+            var bytes = await WhatsAppSidebarCaptureHelper
+                .CaptureRegionBestEffortAsync(_capture, windowHandle, leftPanelRegion, cancellationToken)
+                .ConfigureAwait(false);
+            if (bytes.Length > 0)
+            {
+                var leftOcr = WhatsAppUnreadChatListParser.NormalizeOcrResult(
+                    await _ocr.ExtractTextAsync(bytes, cancellationToken).ConfigureAwait(false));
+                if (leftOcr.Success)
+                {
+                    var leftParsed = WhatsAppUnreadChatListParser.ParseVisibleChatRows(
+                        leftOcr, leftPanelRegion.Width, leftPanelRegion.Height);
+                    _logger.LogInformation("[ChatNav] LeftPanel OCR picker rows={Count}", leftParsed.Count);
+                    foreach (var chat in leftParsed)
+                    {
+                        if (!WhatsAppChatNameRules.IsPickableChatName(chat.ChatName))
+                            continue;
+
+                        rows.Add(new WhatsAppSidebarChatInfo
+                        {
+                            ChatName = chat.ChatName.Trim(),
+                            UnreadCount = chat.UnreadCount,
+                            ClickScreenX = screenRect2.Left + leftPanelRegion.X + chat.ClickRegionX,
+                            ClickScreenY = screenRect2.Top + leftPanelRegion.Y + chat.ClickRegionY
+                        });
+                    }
+                }
+            }
         }
 
-        var leftPanelRegion = CaptureRegion.FromRelative(windowWidth, windowHeight, 0.0, 0.0, 0.32, 1.0);
-        var bytes = await WhatsAppSidebarCaptureHelper
-            .CaptureRegionBestEffortAsync(_capture, windowHandle, leftPanelRegion, cancellationToken)
+        if (rows.Count >= 3)
+            return DeduplicatePickableRows(rows);
+
+        if (!WhatsAppCaptureHandleResolver.TryGetScreenBounds(windowHandle, out var fullScreenRect, out var fullWidth, out var fullHeight))
+            return DeduplicatePickableRows(rows);
+
+        var fullSnap = await WhatsAppFullWindowScreenOcr.CaptureAsync(_capture, _ocr, windowHandle, cancellationToken)
             .ConfigureAwait(false);
-        if (bytes.Length == 0)
-            return rows;
+        if (fullSnap is null)
+            return DeduplicatePickableRows(rows);
 
-        var leftOcr = WhatsAppUnreadChatListParser.NormalizeOcrResult(
-            await _ocr.ExtractTextAsync(bytes, cancellationToken).ConfigureAwait(false));
-        if (!leftOcr.Success)
-            return rows;
-
-        var leftParsed = WhatsAppUnreadChatListParser.ParseVisibleChatRows(leftOcr, leftPanelRegion.Width, leftPanelRegion.Height);
-        _logger.LogInformation("[ChatNav] LeftPanel OCR picker rows={Count}", leftParsed.Count);
-        foreach (var chat in leftParsed)
+        var fullParsed = WhatsAppUnreadChatListParser.ParseVisibleChatRows(
+            fullSnap.Ocr, fullSnap.Width, fullSnap.Height, fullWindowLayout: true);
+        _logger.LogInformation("[ChatNav] FullWindow OCR picker rows={Count}", fullParsed.Count);
+        foreach (var chat in fullParsed)
         {
             if (!WhatsAppChatNameRules.IsPickableChatName(chat.ChatName))
                 continue;
@@ -164,12 +226,23 @@ public sealed class WhatsAppChatNavigationService
             {
                 ChatName = chat.ChatName.Trim(),
                 UnreadCount = chat.UnreadCount,
-                ClickScreenX = screenRect2.Left + leftPanelRegion.X + chat.ClickRegionX,
-                ClickScreenY = screenRect2.Top + leftPanelRegion.Y + chat.ClickRegionY
+                ClickScreenX = fullScreenRect.Left + chat.ClickRegionX,
+                ClickScreenY = fullScreenRect.Top + chat.ClickRegionY
             });
         }
 
-        return rows;
+        return DeduplicatePickableRows(rows);
+    }
+
+    private static List<WhatsAppSidebarChatInfo> DeduplicatePickableRows(IReadOnlyList<WhatsAppSidebarChatInfo> rows)
+    {
+        var merged = new Dictionary<string, WhatsAppSidebarChatInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+            MergePickableChat(merged, row);
+
+        return merged.Values
+            .OrderBy(r => r.ChatName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     /// <param name="requireVerifiedOpen">
@@ -405,7 +478,9 @@ public sealed class WhatsAppChatNavigationService
                 if (item is null)
                     continue;
 
-                var name = SafeName(item);
+                var name = WhatsAppChatListUiAutomation.ResolveBestPickableLabel(item);
+                if (string.IsNullOrWhiteSpace(name))
+                    name = SafeName(item);
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
 
@@ -493,12 +568,30 @@ public sealed class WhatsAppChatNavigationService
         }
     }
 
-    private static List<WhatsAppSidebarChatInfo> DeduplicateByName(IReadOnlyList<WhatsAppSidebarChatInfo> rows) =>
-        rows
-            .GroupBy(r => r.ChatName.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
+    private static List<WhatsAppSidebarChatInfo> DeduplicateByName(IReadOnlyList<WhatsAppSidebarChatInfo> rows)
+    {
+        var merged = new Dictionary<string, WhatsAppSidebarChatInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            var key = row.ChatName.Trim();
+            var existingKey = WhatsAppChatNameRules.FindPickableMergeKey(merged.Keys, key);
+            if (existingKey is null)
+            {
+                merged[key] = row;
+                continue;
+            }
+
+            var mergedRow = WhatsAppChatNameRules.MergePickableChatInfo(merged[existingKey], row);
+            if (!string.Equals(existingKey, mergedRow.ChatName, StringComparison.OrdinalIgnoreCase))
+                merged.Remove(existingKey);
+
+            merged[mergedRow.ChatName.Trim()] = mergedRow;
+        }
+
+        return merged.Values
             .OrderBy(r => r.ChatName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
 }
 
 internal static class WhatsAppChatOpenFailureMessages

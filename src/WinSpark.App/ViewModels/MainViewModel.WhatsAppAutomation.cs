@@ -33,9 +33,12 @@ public partial class MainViewModel
         _chatRefreshCts?.Cancel();
         _chatRefreshCts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var token = _chatRefreshCts.Token;
+        long winSparkHandle = 0;
+        long previousForeground = 0;
 
         await _dispatcher.InvokeAsync(() =>
         {
+            (winSparkHandle, previousForeground) = _whatsAppGroupSender.CaptureBriefCaptureForegroundState();
             IsRefreshingWhatsAppChats = true;
             WhatsAppChatScanStatus = "Scanning WhatsApp sidebar…";
         });
@@ -61,24 +64,11 @@ public partial class MainViewModel
                 .ListPickableChatsAsync(token)
                 .ConfigureAwait(true);
 
-            var threads = pickable
-                .Select(c => new UnreadChatItemViewModel
-                {
-                    ChatName = c.ChatName.Trim(),
-                    UnreadCount = c.UnreadCount,
-                    TimeDisplay = DateTime.Now.ToString("HH:mm"),
-                    ClickScreenX = c.ClickScreenX,
-                    ClickScreenY = c.ClickScreenY
-                })
-                .ToList();
+            var scan = await _whatsAppSidebarScanner
+                .ScanAsync(handle, requireForegroundCapture: true, token)
+                .ConfigureAwait(true);
 
-            if (threads.Count == 0)
-            {
-                var scan = await _whatsAppSidebarScanner
-                    .ScanAsync(handle, requireForegroundCapture: true, token)
-                    .ConfigureAwait(true);
-                threads = BuildAllChatThreadsFromScan(scan);
-            }
+            var threads = MergeRefreshChatThreads(pickable, scan);
 
             await _dispatcher.InvokeAsync(() =>
             {
@@ -91,9 +81,6 @@ public partial class MainViewModel
             WhatsAppChatScanStatus = threads.Count > 0
                     ? $"Found {threads.Count} visible chat(s) — select one or type a name, then Verify binding."
                     : "No chats found — open WhatsApp on the Chats tab (full list visible) and Refresh again.";
-
-                if (SelectedWhatsAppChat is null && threads.Count > 0)
-                    SelectedWhatsAppChat = threads[0];
             });
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -109,6 +96,7 @@ public partial class MainViewModel
         }
         finally
         {
+            _whatsAppGroupSender.RestoreWinSparkAfterBriefCapture(winSparkHandle, previousForeground);
             _whatsAppFetchRelayService.ResumePolling();
             _chatRefreshGate.Release();
             await _dispatcher.InvokeAsync(() => IsRefreshingWhatsAppChats = false);
@@ -157,6 +145,90 @@ public partial class MainViewModel
             WhatsAppFetchRelayStatus =
                 $"Monitoring active — polling every {NewFetchPollIntervalSeconds}s for {NewFetchGroupName.Trim()}.");
     }
+
+    private static List<UnreadChatItemViewModel> MergeRefreshChatThreads(
+        IReadOnlyList<WhatsAppSidebarChatInfo> pickable,
+        WhatsAppSidebarScanResult scan)
+    {
+        var merged = new Dictionary<string, UnreadChatItemViewModel>(StringComparer.OrdinalIgnoreCase);
+
+        void AddOrMerge(WhatsAppSidebarChatInfo chat)
+        {
+            if (!WhatsAppChatNameRules.IsPickableChatName(chat.ChatName))
+                return;
+
+            var name = chat.ChatName.Trim();
+            var existingKey = WhatsAppChatNameRules.FindPickableMergeKey(merged.Keys, name);
+            if (existingKey is null)
+            {
+                merged[name] = ToRefreshThread(chat);
+                return;
+            }
+
+            var existing = merged[existingKey];
+            var mergedInfo = WhatsAppChatNameRules.MergePickableChatInfo(
+                new WhatsAppSidebarChatInfo
+                {
+                    ChatName = existing.ChatName,
+                    UnreadCount = existing.UnreadCount,
+                    ClickScreenX = existing.ClickScreenX,
+                    ClickScreenY = existing.ClickScreenY
+                },
+                chat);
+
+            if (!string.Equals(existingKey, mergedInfo.ChatName, StringComparison.OrdinalIgnoreCase))
+                merged.Remove(existingKey);
+
+            merged[mergedInfo.ChatName.Trim()] = ToRefreshThread(
+                mergedInfo,
+                unreadCount: mergedInfo.UnreadCount,
+                clickX: mergedInfo.ClickScreenX,
+                clickY: mergedInfo.ClickScreenY);
+        }
+
+        foreach (var chat in pickable)
+            AddOrMerge(chat);
+
+        foreach (var chat in scan.Chats)
+            AddOrMerge(chat);
+
+        return CollapseRefreshPickerDuplicates(merged.Values);
+    }
+
+    private static List<UnreadChatItemViewModel> CollapseRefreshPickerDuplicates(
+        IEnumerable<UnreadChatItemViewModel> items)
+    {
+        var ordered = items
+            .OrderByDescending(c => c.HasTrustedClickCoords)
+            .ThenByDescending(c => c.ChatName.Length)
+            .ThenByDescending(c => c.UnreadCount)
+            .ToList();
+
+        var kept = new List<UnreadChatItemViewModel>(ordered.Count);
+        foreach (var item in ordered)
+        {
+            if (kept.Any(k => WhatsAppChatNameRules.PickerLabelsReferToSameChat(item.ChatName, k.ChatName)))
+                continue;
+
+            kept.Add(item);
+        }
+
+        return kept.OrderBy(c => c.ChatName, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static UnreadChatItemViewModel ToRefreshThread(
+        WhatsAppSidebarChatInfo chat,
+        int? unreadCount = null,
+        int clickX = 0,
+        int clickY = 0) =>
+        new()
+        {
+            ChatName = WhatsAppChatNameRules.NormalizePickableChatName(chat.ChatName.Trim()),
+            UnreadCount = unreadCount ?? chat.UnreadCount,
+            TimeDisplay = DateTime.Now.ToString("HH:mm"),
+            ClickScreenX = clickX > 0 ? clickX : chat.ClickScreenX,
+            ClickScreenY = clickY > 0 ? clickY : chat.ClickScreenY
+        };
 
     private static List<UnreadChatItemViewModel> BuildAllChatThreadsFromScan(WhatsAppSidebarScanResult scan) =>
         scan.Chats

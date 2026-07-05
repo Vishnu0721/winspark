@@ -258,6 +258,12 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             .ConfigureAwait(false);
     }
 
+    public (long WinSparkHandle, long PreviousForeground) CaptureBriefCaptureForegroundState() =>
+        WhatsAppForegroundHelper.CaptureBriefCaptureForegroundState();
+
+    public void RestoreWinSparkAfterBriefCapture(long winSparkHandle, long previousForeground = 0) =>
+        WhatsAppForegroundHelper.RestoreWinSparkAfterBriefCapture(winSparkHandle, previousForeground);
+
     private async Task<WhatsAppGroupSendResult> SendToGroupCoreAsync(
         string groupName,
         string messageText,
