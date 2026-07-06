@@ -160,6 +160,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IWhatsAppFetchApiClient whatsAppFetchApiClient,
         IWhatsAppMonitorActivityService whatsAppMonitorActivity,
         IBrowserObservationService browserObservationService,
+        IAppWindowObservationService appWindowObservationService,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -199,6 +200,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         InitializeWhatsAppFetchWebhook(whatsAppFetchRelayService);
         InitializeWhatsAppMonitor(whatsAppGroupSender, whatsAppFetchApiClient, whatsAppMonitorActivity);
         InitializeBrowserObservation(browserObservationService);
+        InitializeAppObservation(appWindowObservationService);
         InitializeAppearance(settingsRepository);
         InitializePassiveMonitoring();
 
@@ -335,6 +337,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ShowSelectedWindowActiveIndicator));
             OnPropertyChanged(nameof(ObservationPanelSubtitle));
             ReconcileObservationTargetsAfterSnapshot();
+            ReconcileAppObservationAfterSnapshot();
+            if (SelectedAppIsBrowser)
+                SyncBrowserWindowMetadata();
+        if (SelectedAppIsObserved)
+        {
+            SyncAppWindowMetadata();
+            ApplyAppTitleFromSelection();
+        }
         }
         finally
         {
@@ -444,11 +454,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             else if (IsBrowserApplicationGroup(app))
             {
-                await RefreshBrowserObservationCoreAsync(forceUia: SelectedWindow?.IsActive == true).ConfigureAwait(false);
+                await _dispatcher.InvokeAsync(ApplyBrowserTitleFromSelection);
+            }
+            else if (IsObservedApplicationGroup(app))
+            {
+                await _dispatcher.InvokeAsync(ApplyAppTitleFromSelection);
             }
 
-            if (SelectedWindow is not null)
+            if (SelectedWindow is not null &&
+                !IsBrowserApplicationGroup(app) &&
+                !IsObservedApplicationGroup(app))
+            {
                 await AnalyzeSelectedWindowAsync().ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
@@ -489,6 +507,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         else
         {
+            UpdateBrowserSelectionState(null, null);
             CancelWindowAnalysis();
             RootControl = null;
             ControlTree.Clear();

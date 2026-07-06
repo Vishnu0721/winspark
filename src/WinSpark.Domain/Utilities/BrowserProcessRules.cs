@@ -29,7 +29,7 @@ public static class BrowserProcessRules
         };
     }
 
-    internal static string? NormalizeProcessName(string? processName)
+    public static string? NormalizeProcessName(string? processName)
     {
         if (string.IsNullOrWhiteSpace(processName))
             return null;

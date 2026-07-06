@@ -4,8 +4,5 @@ namespace WinSpark.App;
 
 public partial class AppObservationPanel : UserControl
 {
-    public AppObservationPanel()
-    {
-        InitializeComponent();
-    }
+    public AppObservationPanel() => InitializeComponent();
 }

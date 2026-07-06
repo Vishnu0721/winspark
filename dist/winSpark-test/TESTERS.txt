@@ -1,71 +1,168 @@
-﻿winSpark - tester instructions
-==============================
+﻿winSpark - tester package (built 20260706-1550)
+==========================================
 
 REQUIREMENTS
   - Windows 10 (19041+) or Windows 11, 64-bit
   - WhatsApp Desktop installed, logged in, window visible (not minimized)
-  - Run only ONE winSpark instance at a time
+  - Only ONE winSpark instance (app blocks a second launch automatically)
+  - Display scale 100%-150% recommended; keep WhatsApp reasonably sized
+  - Use chat names from YOUR WhatsApp account (names differ on every PC)
 
 ----------------------------------------------------------------------
-1. INSTALL
+WORKS THE SAME ON OTHER PCs (portability)
 ----------------------------------------------------------------------
 
-  Unzip winSpark-test-win-x64.zip anywhere, then:
+  winSpark does not ship a fixed chat list â€” each account has different
+  groups and contacts. On any machine the flow is identical:
+
+    Refresh chats -> pick or type YOUR chat name -> Verify binding (x2)
+    -> enable Monitoring -> queue test message
+
+  For reliable results on any PC:
+    - Open WhatsApp on the "Chats" tab (full list visible, not search)
+    - Do not minimize WhatsApp during Refresh, Verify, or Send
+    - After "Refresh chats", winSpark should return to the front automatically
+    - If a name looks clipped in the picker, type the full name from WhatsApp
+    - Verify/send use the name you typed â€” they do not depend on OCR alone
+
+  Display: 1920x1080 or 1366x768 with 100%-125% scale is tested; very small
+  or maximized-on-4K windows may need a slightly larger WhatsApp window.
+
+----------------------------------------------------------------------
+BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
+----------------------------------------------------------------------
+
+  Same flow on every PC:
+    Select the window -> Refresh (title context) -> Monitor (snapshot)
+
+  - Refresh: no focus steal; works from window title when app is not focused
+  - Monitor: briefly activates the app, captures UI snapshot, returns to winSpark
+  - Chrome minimized: use Monitor (restores Chrome briefly, then winSpark)
+
+  Supported: Chrome/Edge/Firefox, Outlook, File Explorer, Cursor, VS Code, Notepad
+
+----------------------------------------------------------------------
+1. INSTALL (PowerShell or File Explorer)
+----------------------------------------------------------------------
+
+  Unzip the file you received, then open PowerShell in that folder:
 
     cd C:\Tools\winSpark-test
     .\winSpark.exe
 
-  Or double-click winSpark.exe in File Explorer.
+  (Change the path to wherever you unzipped.)
+
+  Or: double-click winSpark.exe in File Explorer.
+
+  No .NET SDK install needed - this build is self-contained.
 
 ----------------------------------------------------------------------
 2. WHATSAPP MONITOR - UI TEST (groups + contacts)
 ----------------------------------------------------------------------
 
-  1. Open WhatsApp Desktop first.
-  2. In winSpark left panel, select WhatsApp.
-  3. Refresh chats -> pick OR type exact chat name.
-  4. Verify binding (chat) -> green check.
-  5. Webhook URL examples:
-       http://localhost:5001/webhook/Infosys
-       http://localhost:5001/webhook/Varshith%20CSE-C
-     (spaces in names = %20)
-  6. Verify binding (webhook) -> green check (HTTP 200 OK).
-  7. Enable Monitoring toggle.
-  8. Expand "Local mock API (testing)" -> type message -> Queue test message.
-  9. Activity log: [Message] Received -> [Send] Delivered.
+  Before starting: open WhatsApp Desktop and keep it logged in.
 
-  Test ONE group and ONE contact on your own WhatsApp account.
+  A. Select WhatsApp in the winSpark left panel (Active Windows).
+
+  B. Chat to track
+     - Click "Refresh chats"
+     - Pick a chat from the list OR type the EXACT name shown in WhatsApp
+     - Click "Verify binding" -> wait for green check
+
+  C. Webhook URL (GET)
+     - Example for a contact "Varshith CSE-C":
+         http://localhost:5001/webhook/Varshith%20CSE-C
+     - Example for a group "Infosys":
+         http://localhost:5001/webhook/Infosys
+     - Spaces in names become %20 in the URL
+     - Click "Verify binding" -> wait for green check (HTTP 200 OK)
+
+  D. Enable the Monitoring toggle (needs both green checks).
+
+  E. Queue a test message
+     - Expand "Local mock API (testing)"
+     - Type your message in the text box
+     - Click "Queue test message"
+
+  F. Check Activity log (bottom of panel):
+       [Message] Received ...
+       [Send] Delivered ...   (or "Sent - delivery unconfirmed")
+
+  G. Repeat steps B-F for:
+     - ONE group chat
+     - ONE normal contact (1:1 chat)
+
+  Important: use chat names from YOUR WhatsApp account, not someone else's.
 
 ----------------------------------------------------------------------
-3. OPTIONAL - COMMAND-LINE TEST
+3. OPTIONAL - COMMAND-LINE TEST (after monitoring is enabled)
 ----------------------------------------------------------------------
 
-  Queue message (replace chat name):
+  Replace YourChatName with your exact chat name (URL-encoded if spaces).
 
-    Invoke-RestMethod -Uri "http://localhost:5001/api/inject/Infosys" `
+  Queue a message via local mock API:
+
+    Invoke-RestMethod -Uri "http://localhost:5001/api/inject/YourChatName" 
       -Method POST -Body "Hello from command line test"
 
-  Poll webhook:
+  Example (contact with space):
+
+    Invoke-RestMethod -Uri "http://localhost:5001/api/inject/Varshith%20CSE-C" 
+      -Method POST -Body "Hello from command line test"
+
+  Poll webhook manually (usually winSpark polls every 3 seconds):
+
+    Invoke-RestMethod -Uri "http://localhost:5001/webhook/YourChatName" -Method GET
+
+  Example:
 
     Invoke-RestMethod -Uri "http://localhost:5001/webhook/Infosys" -Method GET
 
-  Using curl:
+  Using curl.exe instead:
 
     curl.exe -X POST "http://localhost:5001/api/inject/Infosys" -d "Hello from curl"
     curl.exe "http://localhost:5001/webhook/Infosys"
 
 ----------------------------------------------------------------------
-4. SECOND MESSAGE (chat closed)
+4. SECOND MESSAGE TEST (chat closed)
 ----------------------------------------------------------------------
 
-  After first send succeeds, close the chat in WhatsApp, queue another
-  message - winSpark should reopen the chat and send again.
+  1. Send a first message successfully (steps above).
+  2. In WhatsApp, close the chat (go back to chat list).
+  3. Queue another test message in winSpark.
+  4. winSpark should reopen the chat and send again.
+     Activity log should show [Send] success, not a reopen failure.
 
 ----------------------------------------------------------------------
 5. TROUBLESHOOTING
 ----------------------------------------------------------------------
 
-  - Verify fails: exact WhatsApp name; chat must exist on your account
-  - Send fails: keep WhatsApp in foreground during send
-  - Port 5001 busy: close all winSpark instances and restart
-  - SmartScreen: More info -> Run anyway
+  Verify chat fails:
+    - Use the exact name from WhatsApp search/sidebar
+    - Chat must exist on your logged-in account
+
+  Verify webhook fails:
+    - winSpark must be running (mock API on port 5001)
+    - Only one winSpark instance open
+
+  Send fails:
+    - Keep WhatsApp visible; do not switch apps during send
+    - Re-verify both bindings (chat + webhook), then try again
+
+  Refresh chats shows wrong or empty list:
+    - WhatsApp must be on Chats tab with several rows visible
+    - Click Refresh again; winSpark should come back to front when done
+    - Type the exact WhatsApp name manually if the picker label is clipped
+
+  Port 5001 busy:
+    - Close all winSpark windows, wait 5 seconds, restart
+    - Do not launch winSpark twice (second launch is blocked)
+
+  Second winSpark won't start:
+    - Expected â€” close the running instance first
+
+  SmartScreen / blocked exe:
+    - Click "More info" -> "Run anyway" (unsigned local build)
+
+----------------------------------------------------------------------
+Build: 20260706-1550

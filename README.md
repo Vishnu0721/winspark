@@ -33,6 +33,26 @@ dotnet run --project src/WinSpark.App
 
 For local testing, expand **Test with local mock API** and queue a message to `http://localhost:5001/webhook/{ChatName}`.
 
+## Deploy to other PCs (same behavior as your machine)
+
+Package a **self-contained** build — no .NET SDK needed on the target PC:
+
+```powershell
+.\scripts\package-winspark.ps1
+```
+
+Share `dist\winSpark-test-win-x64.zip`. Testers unzip and run `winSpark.exe`.
+
+| Rule | Why |
+|------|-----|
+| **One instance only** | Enforced at startup — prevents port 5001 conflicts and focus chaos |
+| **Windows 10 19041+ / Win 11** | Matches the app target; older Windows is blocked at startup |
+| **Your chat names** | WhatsApp lists differ per account — type/pick names from *their* sidebar |
+| **Refresh vs Monitor** | Refresh = read-only title; Monitor = brief activate + snapshot + return to winSpark |
+| **Display 100–150% scale** | WhatsApp OCR/layout uses relative regions; extreme 4K/maximized may need a larger WhatsApp window |
+
+Data (SQLite, settings) is stored per user under `%LocalAppData%\winSpark\` — each Windows user profile is independent.
+
 See [docs/QuickStart.md](docs/QuickStart.md) for detailed setup.
 
 ## Solution Structure

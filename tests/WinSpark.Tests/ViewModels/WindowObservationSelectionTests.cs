@@ -29,4 +29,15 @@ public sealed class WindowObservationSelectionTests
     {
         Assert.Equal(expected, BrowserObservationRules.IsObservationTarget(processName, windowTitle));
     }
+
+    [Theory]
+    [InlineData("OUTLOOK.EXE", "Inbox - Outlook", true)]
+    [InlineData("Cursor", "winspark - Cursor", true)]
+    [InlineData("explorer", "Downloads", true)]
+    [InlineData("chrome", "Inbox - Google Chrome", false)]
+    [InlineData("WhatsApp", "(4) WhatsApp", false)]
+    public void IsAppObservationTarget_DetectsDesktopApps(string processName, string windowTitle, bool expected)
+    {
+        Assert.Equal(expected, AppObservationRules.IsObservationTarget(processName, windowTitle));
+    }
 }

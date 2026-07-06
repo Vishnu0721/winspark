@@ -1,5 +1,5 @@
 # Packages winSpark for testers (self-contained win-x64, no .NET SDK required on target PC).
-# Does not modify application source — build + publish + zip only.
+# Does not modify application source - build + publish + zip only.
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -17,11 +17,25 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $TestsProject = Join-Path $Root "tests\WinSpark.Tests\WinSpark.Tests.csproj"
-Write-Host "==> Running WhatsApp stability tests..." -ForegroundColor Cyan
+$StabilityTestFilter = @(
+    "FullyQualifiedName~WhatsAppChatNameRules",
+    "FullyQualifiedName~WhatsAppRefreshPickerStability",
+    "FullyQualifiedName~WhatsAppPortableLayout",
+    "FullyQualifiedName~LiveConversationReadyForPaste",
+    "FullyQualifiedName~WhatsAppChatOpen",
+    "FullyQualifiedName~WhatsAppUnreadChatListParser",
+    "FullyQualifiedName~Browser",
+    "FullyQualifiedName~AppObservation",
+    "FullyQualifiedName~WindowObservation",
+    "FullyQualifiedName~FetchWebhookUrlNormalizer",
+    "FullyQualifiedName~WinSparkRuntimeRequirements"
+) -join "|"
+
+Write-Host "==> Running stability / portability tests..." -ForegroundColor Cyan
 dotnet test $TestsProject -c Release --no-build `
-    --filter "FullyQualifiedName~WhatsAppChatNameRules|FullyQualifiedName~WhatsAppRefreshPickerStability|FullyQualifiedName~WhatsAppPortableLayout|FullyQualifiedName~LiveConversationReadyForPaste|FullyQualifiedName~WhatsAppChatOpen|FullyQualifiedName~WhatsAppUnreadChatListParser" `
+    --filter $StabilityTestFilter `
     --verbosity minimal
-if ($LASTEXITCODE -ne 0) { throw "WhatsApp stability tests failed — fix before packaging." }
+if ($LASTEXITCODE -ne 0) { throw "Stability tests failed - fix before packaging." }
 
 Write-Host "==> Publishing self-contained win-x64 to $OutDir ..." -ForegroundColor Cyan
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
@@ -51,7 +65,7 @@ winSpark - tester package (built $Version)
 REQUIREMENTS
   - Windows 10 (19041+) or Windows 11, 64-bit
   - WhatsApp Desktop installed, logged in, window visible (not minimized)
-  - Run only ONE winSpark instance at a time
+  - Only ONE winSpark instance (app blocks a second launch automatically)
   - Display scale 100%-150% recommended; keep WhatsApp reasonably sized
   - Use chat names from YOUR WhatsApp account (names differ on every PC)
 
@@ -74,6 +88,19 @@ WORKS THE SAME ON OTHER PCs (portability)
 
   Display: 1920x1080 or 1366x768 with 100%-125% scale is tested; very small
   or maximized-on-4K windows may need a slightly larger WhatsApp window.
+
+----------------------------------------------------------------------
+BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
+----------------------------------------------------------------------
+
+  Same flow on every PC:
+    Select the window -> Refresh (title context) -> Monitor (snapshot)
+
+  - Refresh: no focus steal; works from window title when app is not focused
+  - Monitor: briefly activates the app, captures UI snapshot, returns to winSpark
+  - Chrome minimized: use Monitor (restores Chrome briefly, then winSpark)
+
+  Supported: Chrome/Edge/Firefox, Outlook, File Explorer, Cursor, VS Code, Notepad
 
 ----------------------------------------------------------------------
 1. INSTALL (PowerShell or File Explorer)
@@ -190,6 +217,10 @@ WORKS THE SAME ON OTHER PCs (portability)
 
   Port 5001 busy:
     - Close all winSpark windows, wait 5 seconds, restart
+    - Do not launch winSpark twice (second launch is blocked)
+
+  Second winSpark won't start:
+    - Expected — close the running instance first
 
   SmartScreen / blocked exe:
     - Click "More info" -> "Run anyway" (unsigned local build)
@@ -205,7 +236,16 @@ $DistDir = Split-Path $ZipPath -Parent
 if (-not (Test-Path $DistDir)) { New-Item -ItemType Directory -Path $DistDir | Out-Null }
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 Start-Sleep -Seconds 2
-Compress-Archive -Path (Join-Path $OutDir "*") -DestinationPath $ZipPath -CompressionLevel Optimal
+$ZipStage = Join-Path $DistDir "winSpark-test-zipstage"
+if (Test-Path $ZipStage) { Remove-Item $ZipStage -Recurse -Force }
+robocopy $OutDir $ZipStage /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $ZipStage,
+    $ZipPath,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $false)
+Remove-Item $ZipStage -Recurse -Force -ErrorAction SilentlyContinue
 
 $sizeMb = [math]::Round((Get-Item $ZipPath).Length / 1MB, 1)
 Write-Host ""

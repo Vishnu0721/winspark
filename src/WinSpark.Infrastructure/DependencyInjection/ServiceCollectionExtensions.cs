@@ -146,6 +146,7 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationConnector, OutlookConnector>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IApplicationConnector, BrowserConnector>());
         services.TryAddSingleton<IBrowserObservationService, BrowserObservationService>();
+        services.TryAddSingleton<IAppWindowObservationService, AppWindowObservationService>();
 
         services.TryAddSingleton<IAutomationThreadManager, StaAutomationThreadManager>();
         services.TryAddSingleton<IRuleIndex, TriggerIndexedRuleIndex>();

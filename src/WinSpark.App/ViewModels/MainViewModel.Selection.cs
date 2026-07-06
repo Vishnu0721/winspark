@@ -17,18 +17,26 @@ public partial class MainViewModel
     [ObservableProperty] private bool _followActiveWindow = true;
 
     public string SelectedWindowDisplayTitle =>
-        SelectedWindow?.DisplayTitle ?? "Select an active window";
+        SelectedWindow?.DisplayTitle
+        ?? ResolveBrowserWindowForDisplay()?.DisplayTitle
+        ?? ResolveAppWindowForDisplay()?.DisplayTitle
+        ?? (SelectedAppIsBrowser ? BrowserPageTitle : null)
+        ?? (SelectedAppIsObserved ? AppObservationHeadline : null)
+        ?? "Select an active window";
 
     public string ObservationPanelSubtitle =>
         SelectedAppIsWhatsApp
             ? "Configure webhook polling and automatic message sending."
             : SelectedAppIsBrowser
                 ? "Read-only Chrome context from title and address bar (UIA when focused)."
-                : SelectedWindow is null
-                    ? "Select a window on the left — choose WhatsApp to set up automation."
-                    : $"{SelectedWindow.FriendlyName} — webhook automation is available for WhatsApp.";
+                : SelectedAppIsObserved
+                    ? $"Read-only {AppObservationRules.ResolveDisplayName(SelectedAppObservationKind)} context from title and UI snapshot."
+                    : SelectedWindow is null
+                        ? "Select a window on the left — choose WhatsApp to set up automation."
+                        : $"{SelectedWindow.FriendlyName} — webhook automation is available for WhatsApp.";
 
-    public bool ShowGenericObservationPanel => !SelectedAppIsWhatsApp && !SelectedAppIsBrowser;
+    public bool ShowGenericObservationPanel =>
+        !SelectedAppIsWhatsApp && !SelectedAppIsBrowser && !SelectedAppIsObserved;
 
     public bool ShowSelectedWindowActiveIndicator => SelectedWindow?.IsActive == true;
 
@@ -164,6 +172,7 @@ public partial class MainViewModel
 
         UpdateWhatsAppSelectionState(SelectedWindow.ProcessName, SelectedWindow.Title);
         UpdateBrowserSelectionState(SelectedWindow.ProcessName, SelectedWindow.Title);
+        UpdateAppObservationSelectionState(SelectedWindow.ProcessName, SelectedWindow.Title);
 
         if (SelectedAppIsWhatsApp)
         {
@@ -172,7 +181,16 @@ public partial class MainViewModel
         }
 
         if (SelectedAppIsBrowser)
-            _ = RefreshBrowserObservationCoreAsync(forceUia: SelectedWindow.IsActive);
+        {
+            ApplyBrowserTitleFromSelection();
+            return;
+        }
+
+        if (SelectedAppIsObserved)
+        {
+            ApplyAppTitleFromSelection();
+            return;
+        }
     }
 
     private void OnWindowActivatedEvent(Domain.Entities.EventEntity evt)

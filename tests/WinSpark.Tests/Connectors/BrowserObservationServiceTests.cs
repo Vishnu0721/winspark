@@ -18,14 +18,11 @@ public sealed class BrowserObservationServiceTests
         {
             Windows =
             [
-                new WindowInfo { ProcessName = "chrome", Title = "Example Domain - Google Chrome", Handle = 100 }
+                new WindowInfo { ProcessName = "chrome.exe", Title = "Example Domain - Google Chrome", Handle = 100 }
             ]
         });
 
-        var service = new BrowserObservationService(
-            discovery.Object,
-            Mock.Of<IAutomationThreadManager>(),
-            NullLogger<BrowserObservationService>.Instance);
+        var service = CreateService(discovery.Object);
 
         var result = await service.ObserveWindowAsync(
             100,
@@ -43,13 +40,17 @@ public sealed class BrowserObservationServiceTests
     [Fact]
     public async Task ObserveWindowAsync_RejectsNonBrowserProcess()
     {
-        var service = new BrowserObservationService(
-            Mock.Of<IWindowDiscoveryEngine>(),
-            Mock.Of<IAutomationThreadManager>(),
-            NullLogger<BrowserObservationService>.Instance);
+        var service = CreateService(Mock.Of<IWindowDiscoveryEngine>());
 
-        var result = await service.ObserveWindowAsync(1, "Notepad", "notepad", attemptUiaRead: false);
+        var result = await service.ObserveWindowAsync(1, "Notepad", "notepad.exe", attemptUiaRead: false);
 
         result.Success.Should().BeFalse();
     }
+
+    private static BrowserObservationService CreateService(IWindowDiscoveryEngine discovery) =>
+        new(
+            discovery,
+            Mock.Of<IWindowActionService>(),
+            Mock.Of<IAutomationThreadManager>(),
+            NullLogger<BrowserObservationService>.Instance);
 }

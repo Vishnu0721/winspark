@@ -10,4 +10,10 @@ public interface IBrowserObservationService
         string processName,
         bool attemptUiaRead,
         CancellationToken cancellationToken = default);
+
+    Task<BrowserObservationResult> MonitorWindowAsync(
+        long windowHandle,
+        string windowTitle,
+        string processName,
+        CancellationToken cancellationToken = default);
 }

@@ -25,6 +25,9 @@
             <local:BrowserObservationPanel DataContext="{Binding}"
                                            Visibility="{Binding SelectedAppIsBrowser, Converter={StaticResource BoolToVisibility}}"/>
 
+            <local:DesktopAppObservationPanel DataContext="{Binding}"
+                                              Visibility="{Binding SelectedAppIsObserved, Converter={StaticResource BoolToVisibility}}"/>
+
             <Border Style="{DynamicResource CardBorderStyle}"
                     Padding="20"
                     Visibility="{Binding ShowGenericObservationPanel, Converter={StaticResource BoolToVisibility}}">

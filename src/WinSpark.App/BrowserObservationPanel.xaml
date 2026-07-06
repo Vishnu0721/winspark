@@ -6,6 +6,7 @@
     <UserControl.Resources>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:InverseBoolConverter x:Key="InverseBool"/>
+        <converters:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility"/>
     </UserControl.Resources>
 
     <StackPanel MaxWidth="760">
@@ -14,7 +15,7 @@
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource PrimaryBrush}"
                    Margin="0,0,0,4"/>
-        <TextBlock Text="Read-only page context from the window title. Focus Chrome and refresh for address bar URL."
+        <TextBlock Text="Read-only page context. Refresh when Chrome is focused, or Monitor to activate and capture."
                    Foreground="{DynamicResource TextSecondaryBrush}"
                    TextWrapping="Wrap"
                    Margin="0,0,0,16"/>
@@ -25,15 +26,23 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding BrowserObservationStatus}"
                                TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"/>
                     <Button Grid.Column="1"
                             Content="Refresh"
                             Margin="12,0,0,0"
                             Padding="14,6"
                             Command="{Binding RefreshBrowserObservationCommand}"
+                            IsEnabled="{Binding BrowserObservationBusy, Converter={StaticResource InverseBool}}"/>
+                    <Button Grid.Column="2"
+                            Content="Monitor"
+                            Margin="8,0,0,0"
+                            Padding="14,6"
+                            Command="{Binding MonitorBrowserObservationCommand}"
                             IsEnabled="{Binding BrowserObservationBusy, Converter={StaticResource InverseBool}}"/>
                 </Grid>
 
@@ -77,6 +86,60 @@
                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Summary:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
                     <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding BrowserSummary}" Margin="0,8,0,0" TextWrapping="Wrap"/>
                 </Grid>
+
+                <Border Margin="0,12,0,0"
+                        Padding="12"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        Visibility="{Binding HasBrowserCapturePreview, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="Page snapshot"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding BrowserCaptureHeadline}"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,10"
+                                   Visibility="{Binding BrowserCaptureHeadline, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+
+                        <ItemsControl ItemsSource="{Binding BrowserCaptureSections}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,12">
+                                        <TextBlock Text="{Binding Title}"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource PrimaryBrush}"
+                                                   Margin="0,0,0,6"/>
+                                        <ItemsControl ItemsSource="{Binding Items}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Margin="0,0,8,6"
+                                                            Padding="8,4"
+                                                            CornerRadius="6"
+                                                            BorderThickness="1"
+                                                            BorderBrush="{DynamicResource BorderBrush}"
+                                                            Background="{DynamicResource BackgroundBrush}">
+                                                        <TextBlock Text="{Binding}"
+                                                                   TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Border>
 
@@ -94,20 +157,16 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Window title:" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedWindow.Title}" TextWrapping="Wrap"/>
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding BrowserWindowTitle}" TextWrapping="Wrap"/>
 
                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Process / PID:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
-                <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,8,0,0">
-                    <Run Text="{Binding SelectedWindow.ProcessDisplay}"/>
-                    <Run Text=" / "/>
-                    <Run Text="{Binding SelectedWindow.ProcessIdDisplay}"/>
-                </TextBlock>
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BrowserProcessInfo}" Margin="0,8,0,0" TextWrapping="Wrap"/>
 
                 <TextBlock Grid.Row="2" Grid.Column="0" Text="State:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
-                <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" Text="{Binding SelectedWindow.StateSummaryDisplay}"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding BrowserStateInfo}" Margin="0,8,0,0"/>
 
                 <TextBlock Grid.Row="3" Grid.Column="0" Text="CPU / Memory:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
-                <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Text="{Binding SelectedWindow.CpuMemorySummaryDisplay}"/>
+                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding BrowserCpuMemoryInfo}" Margin="0,8,0,0"/>
             </Grid>
         </Border>
     </StackPanel>

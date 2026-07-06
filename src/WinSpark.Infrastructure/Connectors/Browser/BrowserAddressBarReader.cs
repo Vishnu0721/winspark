@@ -89,6 +89,16 @@ internal static class BrowserAddressBarReader
         return null;
     }
 
+    internal static bool LooksLikeAddressBarText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        return BrowserTitleRules.LooksLikeUrl(text) ||
+               text.Contains("address", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("search or enter", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static bool IsForegroundWindow(long windowHandle)
     {
         if (windowHandle <= 0)

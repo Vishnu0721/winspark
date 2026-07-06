@@ -10,30 +10,87 @@ namespace WinSpark.Infrastructure.Connectors;
 
 public sealed class BrowserObservationService : IBrowserObservationService
 {
-    private static readonly TimeSpan UiaReadTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan UiaReadTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan MonitorTimeout = TimeSpan.FromSeconds(8);
 
     private readonly IWindowDiscoveryEngine _discoveryEngine;
+    private readonly IWindowActionService _windowActions;
     private readonly IAutomationThreadManager _automationThreadManager;
     private readonly ILogger<BrowserObservationService> _logger;
 
     public BrowserObservationService(
         IWindowDiscoveryEngine discoveryEngine,
+        IWindowActionService windowActions,
         IAutomationThreadManager automationThreadManager,
         ILogger<BrowserObservationService> logger)
     {
         _discoveryEngine = discoveryEngine;
+        _windowActions = windowActions;
         _automationThreadManager = automationThreadManager;
         _logger = logger;
     }
 
-    public async Task<BrowserObservationResult> ObserveWindowAsync(
+    public Task<BrowserObservationResult> ObserveWindowAsync(
         long windowHandle,
         string windowTitle,
         string processName,
         bool attemptUiaRead,
+        CancellationToken cancellationToken = default) =>
+        ObserveCoreAsync(
+            windowHandle,
+            windowTitle,
+            processName,
+            attemptUiaRead,
+            captureContent: false,
+            activateFirst: false,
+            cancellationToken);
+
+    public async Task<BrowserObservationResult> MonitorWindowAsync(
+        long windowHandle,
+        string windowTitle,
+        string processName,
         CancellationToken cancellationToken = default)
     {
-        if (!BrowserProcessRules.IsSupportedBrowser(processName))
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(MonitorTimeout);
+
+        var previousForeground = BrowserForegroundHelper.CaptureForegroundHandle();
+        var winSparkHandle = BrowserForegroundHelper.CaptureWinSparkHandle(_discoveryEngine);
+        var activated = await BrowserForegroundHelper
+            .ActivateBrowserAsync(_windowActions, windowHandle, timeoutCts.Token)
+            .ConfigureAwait(false);
+
+        try
+        {
+            return await ObserveCoreAsync(
+                windowHandle,
+                windowTitle,
+                processName,
+                attemptUiaRead: true,
+                captureContent: true,
+                activateFirst: activated,
+                cancellationToken: timeoutCts.Token);
+        }
+        finally
+        {
+            await BrowserForegroundHelper
+                .TryRestoreForegroundAsync(_windowActions, winSparkHandle, previousForeground, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task<BrowserObservationResult> ObserveCoreAsync(
+        long windowHandle,
+        string windowTitle,
+        string processName,
+        bool attemptUiaRead,
+        bool captureContent,
+        bool activateFirst,
+        CancellationToken cancellationToken)
+    {
+        var effectiveProcess = BrowserObservationRules.ResolveProcessNameForObservation(processName, windowTitle);
+        if (!BrowserProcessRules.IsSupportedBrowser(effectiveProcess) &&
+            !BrowserTitleRules.LooksLikeBrowserWindowTitle(windowTitle))
         {
             return new BrowserObservationResult
             {
@@ -42,16 +99,19 @@ public sealed class BrowserObservationService : IBrowserObservationService
             };
         }
 
-        var (pageTitle, domainFromTitle, browserName) = BrowserTitleRules.ParseTitle(windowTitle, processName);
-        var openWindows = CountOpenBrowserWindows(processName);
+        var (pageTitle, domainFromTitle, browserName) = BrowserTitleRules.ParseTitle(windowTitle, effectiveProcess);
+        var openWindows = CountOpenBrowserWindows(effectiveProcess);
         var url = string.Empty;
         var urlSource = "title";
         var attemptedUia = false;
         string? uiaUrl = null;
+        BrowserCaptureReport? captureReport = null;
 
-        if (attemptUiaRead &&
-            windowHandle > 0 &&
-            BrowserAddressBarReader.IsForegroundWindow(windowHandle))
+        var canAttemptUia = attemptUiaRead &&
+                            windowHandle > 0 &&
+                            (activateFirst || BrowserAddressBarReader.IsForegroundWindow(windowHandle));
+
+        if (canAttemptUia)
         {
             attemptedUia = true;
             try
@@ -72,6 +132,25 @@ public sealed class BrowserObservationService : IBrowserObservationService
             }
         }
 
+        if (captureContent && windowHandle > 0 &&
+            (activateFirst || BrowserAddressBarReader.IsForegroundWindow(windowHandle)))
+        {
+            try
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(UiaReadTimeout);
+                captureReport = await _automationThreadManager
+                    .InvokeAsync(
+                        () => BrowserContentReader.TryReadCaptureReport(windowHandle, pageTitle, domainFromTitle),
+                        timeoutCts.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Browser content preview read failed for handle {Handle}", windowHandle);
+            }
+        }
+
         var domain = domainFromTitle;
         if (!string.IsNullOrWhiteSpace(uiaUrl))
         {
@@ -88,11 +167,7 @@ public sealed class BrowserObservationService : IBrowserObservationService
                         BrowserTitleRules.IsSensitiveDomain(url) ||
                         BrowserTitleRules.IsSensitiveDomain(pageTitle);
 
-        var status = attemptedUia
-            ? string.IsNullOrWhiteSpace(uiaUrl)
-                ? "Title context ready. Address bar not readable — keep Chrome focused and refresh."
-                : "Address bar URL captured."
-            : "Title context ready. Focus Chrome and refresh for address bar URL.";
+        var status = BuildStatusMessage(attemptedUia, uiaUrl, activateFirst, captureReport, attemptUiaRead);
 
         return new BrowserObservationResult
         {
@@ -103,11 +178,41 @@ public sealed class BrowserObservationService : IBrowserObservationService
             Url = url,
             UrlSource = urlSource,
             AttemptedUiaRead = attemptedUia,
+            ActivatedWindow = activateFirst,
             IsSensitiveSite = sensitive,
             OpenBrowserWindows = openWindows,
             Summary = BrowserTitleRules.BuildSummary(browserName, pageTitle, domain, urlSource),
-            StatusMessage = status
+            StatusMessage = status,
+            CaptureReport = captureReport,
+            CapturePreview = captureReport?.FormattedSummary ?? string.Empty
         };
+    }
+
+    private static string BuildStatusMessage(
+        bool attemptedUia,
+        string? uiaUrl,
+        bool activatedWindow,
+        BrowserCaptureReport? captureReport,
+        bool userRequestedUia)
+    {
+        var hasSections = captureReport?.Sections.Count > 0;
+
+        if (activatedWindow && hasSections)
+            return "Browser activated — snapshot captured. Focus returned to winSpark.";
+
+        if (activatedWindow)
+            return "Browser activated — title/URL updated. Focus returned to winSpark.";
+
+        if (attemptedUia && !string.IsNullOrWhiteSpace(uiaUrl))
+            return "Address bar URL captured.";
+
+        if (attemptedUia)
+            return "Title context ready. Address bar not readable — use Monitor or keep Chrome focused and refresh.";
+
+        if (userRequestedUia)
+            return "Title context ready. Focus Chrome and refresh, or use Monitor to activate and capture.";
+
+        return "Title context ready.";
     }
 
     private int CountOpenBrowserWindows(string processName)
@@ -116,7 +221,11 @@ public sealed class BrowserObservationService : IBrowserObservationService
         if (snapshot is null)
             return 0;
 
+        var normalized = BrowserProcessRules.NormalizeProcessName(processName);
         return snapshot.Windows.Count(w =>
-            w.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(
+                BrowserProcessRules.NormalizeProcessName(w.ProcessName),
+                normalized,
+                StringComparison.OrdinalIgnoreCase));
     }
 }
