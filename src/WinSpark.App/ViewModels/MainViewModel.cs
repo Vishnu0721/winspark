@@ -161,6 +161,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IWhatsAppMonitorActivityService whatsAppMonitorActivity,
         IBrowserObservationService browserObservationService,
         IAppWindowObservationService appWindowObservationService,
+        IObservationWindowAutomationService observationWindowAutomationService,
         ILogger<MainViewModel> logger)
     {
         _discoveryEngine = discoveryEngine;
@@ -201,6 +202,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         InitializeWhatsAppMonitor(whatsAppGroupSender, whatsAppFetchApiClient, whatsAppMonitorActivity);
         InitializeBrowserObservation(browserObservationService);
         InitializeAppObservation(appWindowObservationService);
+        InitializeObservationAutomation(observationWindowAutomationService);
         InitializeAppearance(settingsRepository);
         InitializePassiveMonitoring();
 
@@ -739,16 +741,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: false).ConfigureAwait(false);
 
             await ReconcileAwaitingSenderRepliesAsync().ConfigureAwait(false);
-
-            var needsForegroundNames = _cachedWhatsAppUnread is { Chats.Count: 0 } &&
-                                       (_cachedWhatsAppUnread.UnreadChatCount > 0 || IsWhatsAppAutoLoopEnabled);
-            if (needsForegroundNames &&
-                DateTime.UtcNow - _lastWhatsAppActivityForegroundRefreshUtc > TimeSpan.FromSeconds(45))
-            {
-                _lastWhatsAppActivityForegroundRefreshUtc = DateTime.UtcNow;
-                using var scanGuard = BeginWhatsAppForegroundScanSuppression();
-                await RefreshWhatsAppUnreadUiAsync(requireForegroundCapture: true).ConfigureAwait(false);
-            }
 
             NotifyWhatsAppAutoLoopActivity();
             if (SelectedAppIsWhatsApp &&

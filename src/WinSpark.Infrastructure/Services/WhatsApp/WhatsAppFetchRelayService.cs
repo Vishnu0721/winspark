@@ -77,20 +77,19 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
     {
         var value = await _settingsRepository.GetValueAsync(WinSparkConstants.SettingsWhatsAppFetchRelayEnabled, cancellationToken)
             .ConfigureAwait(false);
-        _relayEnabled = value is "true" or "1";
-        _scheduler.SetRelayEnabled(_relayEnabled);
-        await EnsureLocalMockForBindingsAsync(cancellationToken).ConfigureAwait(false);
-        await SyncSchedulerAsync(cancellationToken).ConfigureAwait(false);
-        if (_relayEnabled)
-        {
-            var bindings = await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false);
-            ScheduleInitialSidebarBindingIfNeeded(bindings);
-        }
-
-        return _relayEnabled;
+        return value is "true" or "1";
     }
 
-    public async Task SetRelayEnabledAsync(bool enabled, CancellationToken cancellationToken = default)
+    public async Task EnsureRelayInactiveAtStartupAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _relayEnabled = false;
+        _scheduler.SetRelayEnabled(false);
+        _scheduler.SyncBindings(Array.Empty<WhatsAppFetchBindingEntity>());
+        await EnsureLocalMockForBindingsAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task SetRelayEnabledAsync(bool enabled, bool pollBindingsOnEnable = true, CancellationToken cancellationToken = default)
     {
         _relayEnabled = enabled;
         _scheduler.SetRelayEnabled(enabled);
@@ -107,8 +106,11 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             await SyncSchedulerAsync(cancellationToken).ConfigureAwait(false);
             var bindings = await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false);
             ScheduleInitialSidebarBindingIfNeeded(bindings);
-            foreach (var binding in bindings.Where(b => b.IsEnabled))
-                await PollBindingAsync(binding.BindingId, cancellationToken).ConfigureAwait(false);
+            if (pollBindingsOnEnable)
+            {
+                foreach (var binding in bindings.Where(b => b.IsEnabled))
+                    await PollBindingAsync(binding.BindingId, cancellationToken).ConfigureAwait(false);
+            }
         }
         else
         {

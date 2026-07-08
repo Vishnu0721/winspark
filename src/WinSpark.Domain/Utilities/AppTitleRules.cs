@@ -15,6 +15,7 @@ public static class AppTitleRules
         {
             AppObservationKind.Outlook => ParseOutlook(title),
             AppObservationKind.Explorer => ParseExplorer(title),
+            AppObservationKind.Wps => ParseWps(title),
             AppObservationKind.Cursor => ParseEditor(title, AppObservationKind.Cursor),
             AppObservationKind.VsCode => ParseEditor(title, AppObservationKind.VsCode),
             AppObservationKind.Notepad => ParseNotepad(title),
@@ -95,6 +96,15 @@ public static class AppTitleRules
 
         var headline = string.IsNullOrWhiteSpace(file) ? title : file;
         return (headline, headline, "Text document", BuildSummary(AppObservationKind.Notepad, headline, "Text document"));
+    }
+
+    private static (string Headline, string Primary, string Secondary, string Summary) ParseWps(string title)
+    {
+        var idx = title.IndexOf(" - WPS Office", StringComparison.OrdinalIgnoreCase);
+        var fileOrSheet = idx > 0 ? title[..idx].Trim() : title;
+        var headline = string.IsNullOrWhiteSpace(fileOrSheet) ? "WPS Office" : fileOrSheet;
+        var summary = BuildSummary(AppObservationKind.Wps, headline, "Document");
+        return (headline, headline, "Document", summary);
     }
 
     internal static string ExtractFolderPath(string title)

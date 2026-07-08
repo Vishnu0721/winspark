@@ -491,16 +491,31 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         string messageText,
         CancellationToken cancellationToken)
     {
-        foreach (var delayMs in new[] { 200, 450, 800 })
+        // Fast path: keyboard send already completed in this run. Confirm chat once and accept.
+        var trace = WhatsAppOperationTrace.Instance;
+        if (trace.SendTriggered &&
+            trace.SendEvidenceComplete &&
+            trace.LastSendUtc.HasValue &&
+            DateTime.UtcNow - trace.LastSendUtc.Value < TimeSpan.FromSeconds(20))
+        {
+            var gate = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+            if (gate.IsTargetOpen)
+                return true;
+            if (gate.IsWrongChat)
+                return false;
+        }
+
+        // OCR fallback: bounded retries, one gate + one recent-area probe per attempt.
+        foreach (var delayMs in new[] { 150, 350, 650 })
         {
             if (delayMs > 0)
                 await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
 
-            if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+            var gate = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+            if (gate.IsWrongChat)
                 return false;
 
-            var chatConfirmed = await TryConfirmTargetHeaderBeforePasteAsync(handle, groupName, cancellationToken)
-                .ConfigureAwait(false);
+            var chatConfirmed = gate.IsTargetOpen;
             var messageVisible = await IsSentMessageVisibleInRecentAreaAsync(handle, messageText, cancellationToken)
                 .ConfigureAwait(false);
 

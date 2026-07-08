@@ -31,6 +31,12 @@ public static class AppObservationRules
             return AppObservationKind.Explorer;
         }
 
+        if (process is "wps" or "et" or "wpp" ||
+            windowTitle?.Contains("WPS Office", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return AppObservationKind.Wps;
+        }
+
         if (process.Equals("cursor", StringComparison.OrdinalIgnoreCase) ||
             windowTitle?.EndsWith(" - Cursor", StringComparison.OrdinalIgnoreCase) == true)
         {
@@ -57,6 +63,7 @@ public static class AppObservationRules
         {
             AppObservationKind.Outlook => "Outlook",
             AppObservationKind.Explorer => "File Explorer",
+            AppObservationKind.Wps => "WPS Office",
             AppObservationKind.Cursor => "Cursor",
             AppObservationKind.VsCode => "Visual Studio Code",
             AppObservationKind.Notepad => "Notepad",

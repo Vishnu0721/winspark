@@ -1,10 +1,10 @@
 {
-  "validatedAtUtc": "2026-07-05T12:30:47.0021550Z",
-  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260705-123046.db",
+  "validatedAtUtc": "2026-07-08T07:39:05.9372610Z",
+  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260708-073905.db",
   "schemaVersion": 17,
   "validatorProcess": {
-    "Id": 25808,
-    "MemoryMb": 116
+    "Id": 1600,
+    "MemoryMb": 111
   },
   "notepad_e2e": {
     "1_window_detected": {
@@ -16,11 +16,11 @@
       "pass": true,
       "processes": [
         {
-          "Id": 6272,
+          "Id": 14220,
           "Name": "Notepad"
         },
         {
-          "Id": 6272,
+          "Id": 14220,
           "Name": "Notepad"
         }
       ],
@@ -28,12 +28,12 @@
     },
     "3_context_extracted": {
       "pass": true,
-      "Summary": "Notepad: 1 open document(s). Active: Notepad",
-      "WindowTitle": "Notepad",
+      "Summary": "Notepad: 1 open document(s). Active: *CSE-A",
+      "WindowTitle": "*CSE-A - Notepad",
       "Properties": {
         "openDocumentCount": "1",
-        "activeDocument": "Notepad",
-        "recentDocuments": "Notepad; *video drive; *srcWinSpark.AppbinDebugnet8.0-windo; winspark-fetch-bindings.json; index.html"
+        "activeDocument": "*CSE-A",
+        "recentDocuments": "*CSE-A; *winspark-fetch-bindings.json; TESTERS.txt; *video drive; Notepad"
       }
     },
     "4_controls_discovered": {
@@ -42,15 +42,17 @@
     },
     "5_events_generated": {
       "pass": true,
-      "count": 1,
+      "count": 3,
       "types": [
+        4,
+        2,
         0
       ]
     },
     "6_ai_context_generated": {
       "pass": true,
-      "Summary": "Active: Notepad \u2014 Notepad. 8 windows, 20 recent events.",
-      "windowCount": 8
+      "Summary": "Active: Notepad \u2014 *CSE-A - Notepad. 9 windows, 20 recent events.",
+      "windowCount": 9
     },
     "7_recommendation_generated": {
       "pass": true,
@@ -71,7 +73,7 @@
       "pass": true,
       "Success": true,
       "Message": "Notification shown: winSpark validation: Notepad E2E test notification",
-      "durationMs": 21
+      "durationMs": 7
     }
   },
   "explorer_e2e": {
@@ -113,24 +115,24 @@
     },
     "browser_detection": {
       "pass": true,
-      "Summary": "Chrome: Example Domain \u2014 example.com (1 window(s))",
+      "Summary": "Chrome: APEX \u2014 URL unavailable (window title)",
       "Properties": {
         "browser": "Chrome",
-        "domain": "example.com",
-        "page": "Example Domain",
-        "tabTitle": "Example Domain",
-        "url": "example.com",
-        "openBrowserWindows": "1"
+        "domain": "URL unavailable",
+        "page": "APEX",
+        "tabTitle": "APEX",
+        "url": "URL unavailable",
+        "openBrowserWindows": "2"
       }
     },
     "domain_detection": {
       "pass": true,
-      "domain": "example.com",
+      "domain": "URL unavailable",
       "heuristic": true
     },
     "recommendations": {
       "items": [
-        "Active browsing: Example Domain"
+        "Active browsing: APEX"
       ]
     },
     "draft_automations": {
@@ -143,9 +145,9 @@
         "pass": true,
         "processes": [
           {
-            "Id": 2372,
+            "Id": 33036,
             "Name": "WhatsApp.Root",
-            "PackageName": "5319275A.WhatsAppDesktop_2.2623.103.0_x64__cv1g1gvanyjgm"
+            "PackageName": "5319275A.WhatsAppDesktop_2.2625.101.0_x64__cv1g1gvanyjgm"
           }
         ]
       },
@@ -155,7 +157,7 @@
       },
       "installed_package_api": {
         "pass": true,
-        "source": "package:5319275A.WhatsAppDesktop_2.2623.103.0_x64__cv1g1gvanyjgm"
+        "source": "package:5319275A.WhatsAppDesktop_2.2625.101.0_x64__cv1g1gvanyjgm"
       },
       "standalone_path": {
         "path": "C:\\Users\\bv793\\AppData\\Local\\WhatsApp\\WhatsApp.exe",
@@ -163,29 +165,22 @@
       },
       "window_discovery": {
         "pass": true,
-        "windowCount": 2,
+        "windowCount": 1,
         "titles": [
           {
             "Title": "(1) WhatsApp",
             "ProcessName": "msedgewebview2.exe",
-            "ProcessId": 16196
-          },
-          {
-            "Title": "WhatsApp",
-            "ProcessName": "WhatsApp.Root.exe",
-            "ProcessId": 2372
+            "ProcessId": 23648
           }
         ]
       },
       "ui_automation": {
         "pass": true,
-        "controlCount": 18,
+        "controlCount": 15,
         "controlTypes": [
           "Pane",
           "(1) WhatsApp",
-          "(1) WhatsApp - Web content",
-          "Label",
-          "Download blocked"
+          "(1) WhatsApp - Web content"
         ],
         "hasConversationList": false,
         "hasChatWindow": true,
@@ -194,7 +189,7 @@
       }
     },
     "installed": true,
-    "install_source": "package:5319275A.WhatsAppDesktop_2.2623.103.0_x64__cv1g1gvanyjgm",
+    "install_source": "package:5319275A.WhatsAppDesktop_2.2625.101.0_x64__cv1g1gvanyjgm",
     "running": true,
     "process_count": 1,
     "executable_path": null,
@@ -207,7 +202,7 @@
     },
     "application_detection": {
       "pass": true,
-      "Summary": "WhatsApp: 1 unread in \u0027WhatsApp\u0027."
+      "Summary": "WhatsApp: 27 unread in \u0027WhatsApp\u0027."
     },
     "conversation_detection": {
       "pass": true,
@@ -215,11 +210,11 @@
       "heuristic": true
     },
     "unread_detection": {
-      "UnreadCount": 1,
+      "UnreadCount": 27,
       "heuristic": true
     },
     "conversation_summary": {
-      "Summary": "WhatsApp: 1 unread in \u0027WhatsApp\u0027. 1 action item(s) identified.",
+      "Summary": "WhatsApp: 27 unread in \u0027WhatsApp\u0027. 1 action item(s) identified. 1 risk(s) detected.",
       "real": true,
       "heuristic": true
     },
@@ -239,13 +234,13 @@
   "ui_automation": {
     "window_discovery": {
       "pass": true,
-      "windowCount": 10,
-      "durationMs": 151.2516
+      "windowCount": 8,
+      "durationMs": 116.6744
     },
     "ui_tree_discovery": {
       "pass": true,
-      "controlCount": 47,
-      "durationMs": 579.3413
+      "controlCount": 48,
+      "durationMs": 265.2971
     },
     "control_types_found": [
       "Window",
@@ -277,12 +272,12 @@
     },
     "read_control_values": {
       "pass": true,
-      "sampleValue": "Example Domain - Google Chrome"
+      "sampleValue": "APEX - Best CAT Coaching in Vizag - Google Chrome"
     },
     "interaction_read": {
       "pass": true,
-      "readValue": "Example Domain - Google Chrome",
-      "name": "Example Domain - Google Chrome"
+      "readValue": "APEX - Best CAT Coaching in Vizag - Google Chrome",
+      "name": "APEX - Best CAT Coaching in Vizag - Google Chrome"
     },
     "write_control_values": {
       "implemented": true,
@@ -294,7 +289,7 @@
   "ai_validation": {
     "desktop_context_engine": {
       "pass": true,
-      "Summary": "Active: Cursor \u2014 package-winspark.ps1 - winspark - Cursor. 10 windows, 20 recent events.",
+      "Summary": "Active: Cursor \u2014 AppObservationKind.cs - winspark - Cursor. 8 windows, 20 recent events.",
       "isMock": false
     },
     "recommendation_engine": {
@@ -322,7 +317,7 @@
       "isMock": false
     },
     "application_profiles": {
-      "count": 20,
+      "count": 23,
       "isMock": false
     },
     "workflow_detection": {
@@ -331,40 +326,40 @@
     }
   },
   "database_validation_temp_db": {
-    "Applications": 31,
-    "Events": 24342,
-    "ApplicationSnapshots": 16920,
-    "AutomationRules": 137,
+    "Applications": 35,
+    "Events": 25962,
+    "ApplicationSnapshots": 18086,
+    "AutomationRules": 141,
     "Recommendations": 0,
-    "AIMemory": 36,
+    "AIMemory": 39,
     "DetectedWorkflows": 159,
-    "WorkflowPatterns": 4883,
-    "CommunicationContexts": 9650,
-    "ConversationSummaries": 780,
-    "MeetingInsights": 0,
-    "ActionItems": 92,
-    "CommunicationRecommendations": 158,
+    "WorkflowPatterns": 6022,
+    "CommunicationContexts": 9676,
+    "ConversationSummaries": 828,
+    "MeetingInsights": 6,
+    "ActionItems": 96,
+    "CommunicationRecommendations": 160,
     "AgentRecommendations": 354,
     "ContextSnapshots": 1,
-    "IntentHistory": 128
+    "IntentHistory": 132
   },
   "performance": {
-    "memory_mb": 199,
-    "cpu_total_ms": 85078.125,
-    "window_discovery_ms": 142,
-    "context_generation_ms": 2,
-    "recommendation_generation_ms": 1,
-    "automation_execution_ms": 4,
+    "memory_mb": 209,
+    "cpu_total_ms": 32031.25,
+    "window_discovery_ms": 131,
+    "context_generation_ms": 0,
+    "recommendation_generation_ms": 0,
+    "automation_execution_ms": 1,
     "recent_event_count": 100
   },
   "approval_flow": {
     "rule_created": {
       "pass": true,
-      "ruleId": 138
+      "ruleId": 142
     },
     "rule_persisted": {
       "pass": true,
-      "Name": "Harness approval test 123248"
+      "Name": "Harness approval test 073941"
     },
     "audit_written": {
       "pass": true
@@ -385,20 +380,20 @@
   },
   "e2e_scenarios": {
     "scenario1_notepad": {
-      "detected": true,
-      "context": "Notepad: 1 open document(s). Active: *video drive",
+      "detected": false,
+      "context": "Notepad is not currently open.",
       "draftCount": 1,
       "intentDraft": true
     },
     "scenario2_explorer": {
       "folderDetected": true,
-      "folder": "bv793",
+      "folder": "Program Manager",
       "draftCount": 1
     },
     "scenario3_whatsapp": {
       "installed": true,
       "running": true,
-      "context": "WhatsApp: \u0027WhatsApp\u0027 \u2014 latest: Your personal messages are",
+      "context": "WhatsApp: 27 unread in \u0027WhatsApp\u0027.",
       "approvalFlowCodePath": true
     },
     "scenario4_outlook": {
@@ -408,25 +403,25 @@
     },
     "communication_db_populated": {
       "pass": true,
-      "CommunicationContexts": 9654
+      "CommunicationContexts": 9680
     },
     "notepad_approval_execution": {
       "pass": true,
-      "ruleId": 139
+      "ruleId": 143
     }
   },
   "production_database": {
     "path": "C:\\Users\\bv793\\AppData\\Local\\winSpark\\winspark.db",
     "exists": true,
     "record_counts": {
-      "Events": 24345,
-      "Applications": 31,
+      "Events": 25962,
+      "Applications": 35,
       "Recommendations": 0,
-      "AIMemory": 36,
-      "CommunicationContexts": 9654,
+      "AIMemory": 39,
+      "CommunicationContexts": 9680,
       "AgentRecommendations": 354
     },
-    "file_size_kb": 216712
+    "file_size_kb": 240348
   },
   "verdict": "completed"
 }

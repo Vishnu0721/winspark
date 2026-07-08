@@ -15,7 +15,7 @@
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource PrimaryBrush}"
                    Margin="0,0,0,4"/>
-        <TextBlock Text="Read-only window context. Refresh when the app is focused, or Monitor to activate and capture."
+        <TextBlock Text="Monitor captures navigation and actions you can run from winSpark."
                    Foreground="{DynamicResource TextSecondaryBrush}"
                    TextWrapping="Wrap"
                    Margin="0,0,0,16"/>
@@ -122,6 +122,198 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,12,0,0"
+                        Padding="12"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        Visibility="{Binding HasAppAutomationPanel, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="Actions"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,8"/>
+                        <TextBlock Text="Run Monitor first. winSpark activates the app briefly, runs the action, then returns here."
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   FontSize="12"
+                                   Margin="0,0,0,10"/>
+
+                        <ItemsControl ItemsSource="{Binding AppQuickActions}" Margin="0,0,0,8">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding}"
+                                            Margin="0,0,8,6"
+                                            Padding="10,4"
+                                            Command="{Binding DataContext.InvokeAppActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            IsEnabled="{Binding DataContext.AppObservationBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBool}}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="{Binding AppActionStatus}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   FontSize="12"
+                                   Visibility="{Binding AppActionStatus, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+
+                        <Border Margin="0,10,0,0"
+                                Padding="10"
+                                CornerRadius="6"
+                                BorderThickness="1"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                Visibility="{Binding IsOutlookAutomationAvailable, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="Outlook Assist (safe)"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,6"/>
+                                <TextBlock Text="Default is manual send. Assisted send is optional and approval-gated."
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           FontSize="12"
+                                           Margin="0,0,0,8"/>
+                                <TextBlock Text="Step 1 - Capture"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,4"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <Button Content="Open latest unread"
+                                            Width="150"
+                                            Padding="10,4"
+                                            Margin="0,0,8,0"
+                                            Command="{Binding OpenOutlookLatestUnreadCommand}"
+                                            IsEnabled="{Binding AppObservationBusy, Converter={StaticResource InverseBool}}"/>
+                                    <Button Content="Capture selected mail"
+                                            Width="150"
+                                            Padding="10,4"
+                                            Command="{Binding CaptureOutlookSelectedMailCommand}"
+                                            IsEnabled="{Binding AppObservationBusy, Converter={StaticResource InverseBool}}"/>
+                                </StackPanel>
+
+                                <TextBlock Text="Step 2 - Understand"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,4"/>
+                                <Button Content="Summarize selected mail"
+                                        Width="170"
+                                        Padding="10,4"
+                                        Margin="0,0,0,8"
+                                        Command="{Binding SummarizeOutlookMailCommand}"
+                                        IsEnabled="{Binding AppObservationBusy, Converter={StaticResource InverseBool}}"/>
+
+                                <Expander Header="Captured mail context"
+                                          IsExpanded="False"
+                                          Margin="0,0,0,8"
+                                          Visibility="{Binding HasOutlookCapturedMail, Converter={StaticResource BoolToVisibility}}">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <TextBlock Text="{Binding OutlookMailSender}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding OutlookMailSubject}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding OutlookMailReceived}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding OutlookMailPreview}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                        <TextBlock Text="{Binding OutlookMailSummary}"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,6,0,0"
+                                                   Visibility="{Binding OutlookMailSummary, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+                                    </StackPanel>
+                                </Expander>
+
+                                <TextBlock Text="Step 3 - Draft"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,4"/>
+
+                                <Button Content="Generate draft from captured mail"
+                                        Width="220"
+                                        Padding="10,4"
+                                        Margin="0,0,0,8"
+                                        Command="{Binding GenerateOutlookDraftFromMailCommand}"
+                                        IsEnabled="{Binding AppObservationBusy, Converter={StaticResource InverseBool}}"/>
+
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="To:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding OutlookDraftTo, UpdateSourceTrigger=PropertyChanged}" Padding="6,4"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Subject:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding OutlookDraftSubject, UpdateSourceTrigger=PropertyChanged}" Padding="6,4"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Body:" VerticalAlignment="Top" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                    <TextBox Grid.Column="1"
+                                             Text="{Binding OutlookDraftBody, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             MinHeight="56"
+                                             Padding="6,4"/>
+                                </Grid>
+
+                                <Button Content="Create draft"
+                                        Width="140"
+                                        Padding="10,4"
+                                        Margin="0,0,0,8"
+                                        Command="{Binding CreateOutlookDraftCommand}"
+                                        IsEnabled="{Binding AppObservationBusy, Converter={StaticResource InverseBool}}"/>
+
+                                <TextBlock Text="Step 4 - Optional Assisted Send"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,4"/>
+                                <CheckBox Content="Enable Assisted Send (approval required)"
+                                          IsChecked="{Binding OutlookAssistedSendEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          Margin="0,2,0,6"/>
+
+                                <Button Content="Prepare send approval"
+                                        Width="180"
+                                        Padding="10,4"
+                                        Margin="0,0,0,8"
+                                        Command="{Binding PrepareOutlookSendApprovalCommand}"
+                                        IsEnabled="{Binding AppObservationBusy, Converter={StaticResource InverseBool}}"/>
+
+                                <Border Padding="8"
+                                        CornerRadius="4"
+                                        BorderThickness="1"
+                                        BorderBrush="#F59E0B"
+                                        Background="#1FF59E0B"
+                                        Visibility="{Binding ShowOutlookSendConfirmation, Converter={StaticResource BoolToVisibility}}">
+                                    <StackPanel>
+                                        <TextBlock Text="Final confirmation"
+                                                   FontWeight="SemiBold"
+                                                   Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding OutlookSendPreviewTo}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding OutlookSendPreviewSubject}" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Confirm send"
+                                                    Width="110"
+                                                    Margin="0,0,8,0"
+                                                    Padding="10,4"
+                                                    Command="{Binding ConfirmOutlookSendCommand}"
+                                                    IsEnabled="{Binding AppObservationBusy, Converter={StaticResource InverseBool}}"/>
+                                            <Button Content="Cancel"
+                                                    Width="90"
+                                                    Padding="10,4"
+                                                    Command="{Binding CancelOutlookSendApprovalCommand}"
+                                                    IsEnabled="{Binding AppObservationBusy, Converter={StaticResource InverseBool}}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
             </StackPanel>

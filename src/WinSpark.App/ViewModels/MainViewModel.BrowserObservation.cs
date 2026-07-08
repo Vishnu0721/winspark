@@ -155,6 +155,7 @@ public partial class MainViewModel
         BrowserCapturePreview = string.Empty;
         BrowserCaptureHeadline = string.Empty;
         BrowserCaptureSections.Clear();
+        ClearBrowserAutomationTargets();
         BrowserWindowTitle = "—";
         BrowserProcessInfo = "—";
         BrowserStateInfo = "—";
@@ -236,6 +237,7 @@ public partial class MainViewModel
         CancellationToken token;
         if (userInitiated)
         {
+            PinObservationToUserSelection();
             token = CancellationToken.None;
         }
         else
@@ -326,6 +328,7 @@ public partial class MainViewModel
             BrowserIsSensitiveSite = result.IsSensitiveSite;
             BrowserObservationStatus = result.StatusMessage;
             ApplyBrowserCaptureReport(result.CaptureReport);
+            PopulateBrowserAutomationTargets(result.CaptureReport, result.Tabs);
             OnPropertyChanged(nameof(ShowBrowserSensitiveSiteWarning));
             OnPropertyChanged(nameof(HasBrowserCapturePreview));
         });

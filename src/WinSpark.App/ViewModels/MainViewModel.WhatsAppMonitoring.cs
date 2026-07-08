@@ -18,7 +18,6 @@ public partial class MainViewModel
     private DateTime _suppressWhatsAppActivityUntilUtc = DateTime.MinValue;
     private int _whatsAppForegroundScanDepth;
     private DateTime _lastWhatsAppActivityHandledUtc = DateTime.MinValue;
-    private DateTime _lastWhatsAppActivityForegroundRefreshUtc = DateTime.MinValue;
     private WhatsAppUnreadUiSnapshot? _cachedWhatsAppUnread;
     private long _pinnedWhatsAppOperationsHandle;
     private IWhatsAppChatSwitcher _whatsAppChatSwitcher = null!;

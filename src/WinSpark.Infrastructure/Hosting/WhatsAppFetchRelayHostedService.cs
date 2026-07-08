@@ -25,7 +25,7 @@ public sealed class WhatsAppFetchRelayHostedService : IHostedService, IDisposabl
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await _relayService.GetRelayEnabledAsync(cancellationToken).ConfigureAwait(false);
+        await _relayService.EnsureRelayInactiveAtStartupAsync(cancellationToken).ConfigureAwait(false);
         _retryTimer = new Timer(
             _ => _ = _relayService.ProcessTickAsync(CancellationToken.None),
             null,

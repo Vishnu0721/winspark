@@ -39,6 +39,7 @@ public partial class MainViewModel
     {
         AppObservationKind.Outlook => "View:",
         AppObservationKind.Explorer => "Folder:",
+        AppObservationKind.Wps => "Document:",
         AppObservationKind.Cursor or AppObservationKind.VsCode => "File:",
         AppObservationKind.Notepad => "Document:",
         _ => "Context:"
@@ -48,6 +49,7 @@ public partial class MainViewModel
     {
         AppObservationKind.Outlook => "Mailbox:",
         AppObservationKind.Explorer => "Window:",
+        AppObservationKind.Wps => "Type:",
         AppObservationKind.Cursor or AppObservationKind.VsCode => "Workspace:",
         AppObservationKind.Notepad => "Type:",
         _ => "Details:"
@@ -57,6 +59,7 @@ public partial class MainViewModel
     {
         AppObservationKind.Explorer => "Folder snapshot",
         AppObservationKind.Outlook => "Mailbox snapshot",
+        AppObservationKind.Wps => "Document snapshot",
         AppObservationKind.Cursor or AppObservationKind.VsCode => "Editor snapshot",
         _ => "Window snapshot"
     };
@@ -220,6 +223,7 @@ public partial class MainViewModel
         AppSummary = "—";
         AppCaptureHeadline = string.Empty;
         AppCaptureSections.Clear();
+        ClearAppAutomationTargets();
         AppWindowTitle = "—";
         AppProcessInfo = "—";
         AppStateInfo = "—";
@@ -253,6 +257,7 @@ public partial class MainViewModel
         CancellationToken token;
         if (userInitiated)
         {
+            PinObservationToUserSelection();
             token = CancellationToken.None;
         }
         else
@@ -333,6 +338,7 @@ public partial class MainViewModel
             AppSummary = result.Summary;
             AppObservationStatus = result.StatusMessage;
             ApplyAppCaptureReport(result.CaptureReport);
+            PopulateAppAutomationTargets(result.CaptureReport);
             OnPropertyChanged(nameof(HasAppCapturePreview));
         });
     }
@@ -373,5 +379,6 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(AppSecondaryLabel));
         OnPropertyChanged(nameof(AppSnapshotTitle));
         OnPropertyChanged(nameof(ObservationPanelSubtitle));
+        OnPropertyChanged(nameof(IsOutlookAutomationAvailable));
     }
 }

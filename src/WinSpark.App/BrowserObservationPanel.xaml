@@ -15,7 +15,7 @@
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource PrimaryBrush}"
                    Margin="0,0,0,4"/>
-        <TextBlock Text="Read-only page context. Refresh when Chrome is focused, or Monitor to activate and capture."
+        <TextBlock Text="Read-only page context. Monitor captures tabs and actions you can run from winSpark."
                    Foreground="{DynamicResource TextSecondaryBrush}"
                    TextWrapping="Wrap"
                    Margin="0,0,0,16"/>
@@ -138,6 +138,85 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,12,0,0"
+                        Padding="12"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        Visibility="{Binding HasBrowserAutomationPanel, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="Actions"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,8"/>
+                        <TextBlock Text="Run Monitor first. Use click on … for page items, or search/URL to navigate."
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   FontSize="12"
+                                   Margin="0,0,0,10"/>
+
+                        <Grid Margin="0,0,0,10"
+                              Visibility="{Binding HasBrowserTabs, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0"
+                                      ItemsSource="{Binding BrowserTabs}"
+                                      SelectedItem="{Binding SelectedBrowserTab}"
+                                      DisplayMemberPath="Display"
+                                      MinWidth="180"/>
+                            <Button Grid.Column="1"
+                                    Content="Switch tab"
+                                    Margin="8,0,0,0"
+                                    Padding="12,6"
+                                    Command="{Binding SwitchBrowserTabCommand}"
+                                    IsEnabled="{Binding BrowserObservationBusy, Converter={StaticResource InverseBool}}"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding BrowserNavigateQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     MinWidth="180"
+                                     Padding="8,6"
+                                     ToolTip="URL/search: weather today  |  In-tab click: click on frontend"/>
+                            <Button Grid.Column="1"
+                                    Content="Run"
+                                    Margin="8,0,0,0"
+                                    Padding="16,6"
+                                    Command="{Binding NavigateBrowserCommand}"
+                                    IsEnabled="{Binding BrowserObservationBusy, Converter={StaticResource InverseBool}}"/>
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding BrowserQuickActions}" Margin="0,0,0,8">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding}"
+                                            Margin="0,0,8,6"
+                                            Padding="10,4"
+                                            Command="{Binding DataContext.InvokeBrowserActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            IsEnabled="{Binding DataContext.BrowserObservationBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBool}}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="{Binding BrowserActionStatus}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   FontSize="12"
+                                   Visibility="{Binding BrowserActionStatus, Converter={StaticResource StringNotEmptyToVisibility}}"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

@@ -8,7 +8,7 @@ internal static class BrowserAddressBarReader
 {
     private const int MaxEditScanCount = 24;
 
-    private static readonly string[] ExactAddressBarNames =
+    internal static readonly string[] ExactAddressBarNames =
     [
         "Address and search bar",
         "Search Google or type a URL",

@@ -9,7 +9,9 @@ public interface IWhatsAppFetchRelayService
     event EventHandler? RelayStatusChanged;
 
     Task<bool> GetRelayEnabledAsync(CancellationToken cancellationToken = default);
-    Task SetRelayEnabledAsync(bool enabled, CancellationToken cancellationToken = default);
+    /// <summary>Hosted-service startup: keep relay inactive until the user enables monitoring in UI.</summary>
+    Task EnsureRelayInactiveAtStartupAsync(CancellationToken cancellationToken = default);
+    Task SetRelayEnabledAsync(bool enabled, bool pollBindingsOnEnable = true, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<WhatsAppFetchBindingEntity>> GetBindingsAsync(CancellationToken cancellationToken = default);
     Task SaveBindingAsync(WhatsAppFetchBindingEntity binding, CancellationToken cancellationToken = default);
     Task DeleteBindingAsync(string bindingId, CancellationToken cancellationToken = default);

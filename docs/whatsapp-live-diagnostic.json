@@ -1,34 +1,51 @@
 {
-  "ranAtUtc": "2026-07-05T12:30:57.9919522Z",
+  "ranAtUtc": "2026-07-08T07:39:23.4786971Z",
   "whatsAppRunning": true,
-  "mainWindowTitle": "WhatsApp",
-  "agentContext": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
+  "mainWindowTitle": "(1) WhatsApp",
+  "agentContext": "WhatsApp: 1 unread in \u0027WhatsApp\u0027.",
   "conversationTitle": "WhatsApp",
-  "unreadCount": 0,
-  "resolvedHandle": 66964,
-  "boundProcessName": "WhatsApp.Root",
+  "unreadCount": 1,
+  "resolvedHandle": 133506,
+  "boundProcessName": "msedgewebview2",
   "observationWindows": [
     {
-      "Handle": 66964,
-      "Title": "WhatsApp",
-      "ProcessName": "WhatsApp.Root.exe",
+      "Handle": 133506,
+      "Title": "(1) WhatsApp",
+      "ProcessName": "msedgewebview2.exe",
       "IsActive": false
     }
   ],
   "sidebar": {
     "Success": true,
-    "UnreadChatCount": 1,
-    "Source": "TieredScan\u002BChatListFallback\u002BGreenBadge",
-    "FailureReason": "Unread count detected \u2014 chat names not resolved. Keep WhatsApp chat list visible and Refresh.",
-    "chatNames": []
+    "UnreadChatCount": 4,
+    "Source": "TieredScan\u002BChatListFallback\u002BLeftPanelOCR\u002B4Chats",
+    "FailureReason": null,
+    "chatNames": [
+      {
+        "ChatName": "src  WinSpark.Domain  Enums  Appo",
+        "UnreadCount": 2
+      },
+      {
+        "ChatName": "ark-test",
+        "UnreadCount": 5
+      },
+      {
+        "ChatName": "Outlook",
+        "UnreadCount": 8
+      },
+      {
+        "ChatName": "Cursor",
+        "UnreadCount": 12
+      }
+    ]
   },
   "capture": {
-    "ChatName": "WhatsApp",
-    "LatestMessage": "",
-    "MessageCount": 0,
-    "CaptureSource": "",
-    "CaptureFailureReason": 2,
-    "ProcessingSkipReason": "No chat open \u2014 keep an unread chat list visible, then click Open on a chat before capturing.",
-    "preview": ""
+    "ChatName": "main \u003E Enums \u003E C\u0027 AppObservationKind.cs",
+    "LatestMessage": "Infrastructure\\connectors",
+    "MessageCount": 21,
+    "CaptureSource": "OCR-ScreenChat",
+    "CaptureFailureReason": 0,
+    "ProcessingSkipReason": null,
+    "preview": "Infrastructure\\connectors"
   }
 }

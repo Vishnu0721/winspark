@@ -16,4 +16,5 @@ public sealed class BrowserObservationResult
     public string StatusMessage { get; init; } = string.Empty;
     public string CapturePreview { get; init; } = string.Empty;
     public BrowserCaptureReport? CaptureReport { get; init; }
+    public IReadOnlyList<BrowserTabInfo> Tabs { get; init; } = [];
 }

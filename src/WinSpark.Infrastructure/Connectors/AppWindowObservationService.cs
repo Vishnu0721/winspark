@@ -145,7 +145,7 @@ public sealed class AppWindowObservationService : IAppWindowObservationService
         var hasSections = captureReport?.Sections.Count > 0;
 
         if (activatedWindow && hasSections)
-            return "Application activated — snapshot captured. Focus returned to winSpark.";
+            return "Application activated — snapshot captured. Use Actions below. Focus returned to winSpark.";
 
         if (activatedWindow)
             return "Application activated — title context updated. Focus returned to winSpark.";

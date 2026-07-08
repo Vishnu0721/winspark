@@ -122,6 +122,7 @@ public partial class MainViewModel
         try
         {
             _isHydratingFetchRelay = true;
+            await _whatsAppFetchRelayService.EnsureRelayInactiveAtStartupAsync().ConfigureAwait(false);
             wasEnabled = await _whatsAppFetchRelayService.GetRelayEnabledAsync().ConfigureAwait(false);
             if (wasEnabled)
                 await _whatsAppFetchRelayService.SetRelayEnabledAsync(false).ConfigureAwait(false);

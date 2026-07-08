@@ -382,8 +382,7 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
 
     private async Task EnableRelayAsync(WhatsAppFetchRelayService service)
     {
-        await _settings.SetValueAsync(WinSparkConstants.SettingsWhatsAppFetchRelayEnabled, "true");
-        await service.GetRelayEnabledAsync();
+        await service.SetRelayEnabledAsync(true, pollBindingsOnEnable: false);
     }
 
     private WhatsAppFetchRelayService CreateService()

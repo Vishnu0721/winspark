@@ -28,9 +28,9 @@ public partial class MainViewModel
         SelectedAppIsWhatsApp
             ? "Configure webhook polling and automatic message sending."
             : SelectedAppIsBrowser
-                ? "Read-only Chrome context from title and address bar (UIA when focused)."
+                ? "Monitor to capture tabs and actions, then run them from winSpark."
                 : SelectedAppIsObserved
-                    ? $"Read-only {AppObservationRules.ResolveDisplayName(SelectedAppObservationKind)} context from title and UI snapshot."
+                    ? $"Monitor {AppObservationRules.ResolveDisplayName(SelectedAppObservationKind)} to capture actions, then run them from winSpark."
                     : SelectedWindow is null
                         ? "Select a window on the left — choose WhatsApp to set up automation."
                         : $"{SelectedWindow.FriendlyName} — webhook automation is available for WhatsApp.";
@@ -131,6 +131,9 @@ public partial class MainViewModel
         if (active is null)
             return;
 
+        if (IsWhatsAppObservationTarget(active.ProcessName, active.Title) && !SelectedAppIsWhatsApp)
+            return;
+
         var window = ActiveWindows.FirstOrDefault(w => w.Handle == active.Handle);
         if (window is null)
             return;
@@ -203,6 +206,9 @@ public partial class MainViewModel
 
         var window = ActiveWindows.FirstOrDefault(w => w.Handle == evt.WindowHandle);
         if (window is null)
+            return;
+
+        if (IsWhatsAppObservationTarget(window.ProcessName, window.Title) && !SelectedAppIsWhatsApp)
             return;
 
         _dispatcher.InvokeAsync(() => ApplyWindowSelection(window, userInitiated: false));

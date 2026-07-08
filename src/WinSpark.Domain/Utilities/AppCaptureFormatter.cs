@@ -67,6 +67,20 @@ public static class AppCaptureFormatter
         "Debug Console"
     };
 
+    private static readonly HashSet<string> WpsNavigation = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Home",
+        "Insert",
+        "Page Layout",
+        "Formulas",
+        "Data",
+        "Review",
+        "View",
+        "PivotTable",
+        "Chart",
+        "Conditional Formatting"
+    };
+
     public static BrowserCaptureReport Format(
         AppObservationKind kind,
         IReadOnlyList<string> rawTokens,
@@ -175,6 +189,7 @@ public static class AppCaptureFormatter
         {
             AppObservationKind.Outlook => OutlookNavigation,
             AppObservationKind.Explorer => ExplorerNavigation,
+            AppObservationKind.Wps => WpsNavigation,
             AppObservationKind.Cursor or AppObservationKind.VsCode => EditorNavigation,
             _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         };
@@ -196,6 +211,10 @@ public static class AppCaptureFormatter
             AppObservationKind.Explorer => token.Equals("New", StringComparison.OrdinalIgnoreCase) ||
                                            token.Equals("Copy", StringComparison.OrdinalIgnoreCase) ||
                                            token.Equals("Delete", StringComparison.OrdinalIgnoreCase),
+            AppObservationKind.Wps => token.Equals("Save", StringComparison.OrdinalIgnoreCase) ||
+                                      token.Equals("Open", StringComparison.OrdinalIgnoreCase) ||
+                                      token.Equals("Find", StringComparison.OrdinalIgnoreCase) ||
+                                      token.Equals("Sort", StringComparison.OrdinalIgnoreCase),
             AppObservationKind.Cursor or AppObservationKind.VsCode =>
                 token.Equals("Run", StringComparison.OrdinalIgnoreCase) ||
                 token.Equals("Save", StringComparison.OrdinalIgnoreCase) ||

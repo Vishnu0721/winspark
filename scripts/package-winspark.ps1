@@ -28,7 +28,8 @@ $StabilityTestFilter = @(
     "FullyQualifiedName~AppObservation",
     "FullyQualifiedName~WindowObservation",
     "FullyQualifiedName~FetchWebhookUrlNormalizer",
-    "FullyQualifiedName~WinSparkRuntimeRequirements"
+    "FullyQualifiedName~WinSparkRuntimeRequirements",
+    "FullyQualifiedName~ObservationActionRules"
 ) -join "|"
 
 Write-Host "==> Running stability / portability tests..." -ForegroundColor Cyan

@@ -106,6 +106,7 @@ public sealed class BrowserObservationService : IBrowserObservationService
         var attemptedUia = false;
         string? uiaUrl = null;
         BrowserCaptureReport? captureReport = null;
+        IReadOnlyList<BrowserTabInfo> tabs = [];
 
         var canAttemptUia = attemptUiaRead &&
                             windowHandle > 0 &&
@@ -144,6 +145,10 @@ public sealed class BrowserObservationService : IBrowserObservationService
                         () => BrowserContentReader.TryReadCaptureReport(windowHandle, pageTitle, domainFromTitle),
                         timeoutCts.Token)
                     .ConfigureAwait(false);
+
+                tabs = await _automationThreadManager
+                    .InvokeAsync(() => BrowserTabReader.TryReadTabs(windowHandle), timeoutCts.Token)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -167,7 +172,7 @@ public sealed class BrowserObservationService : IBrowserObservationService
                         BrowserTitleRules.IsSensitiveDomain(url) ||
                         BrowserTitleRules.IsSensitiveDomain(pageTitle);
 
-        var status = BuildStatusMessage(attemptedUia, uiaUrl, activateFirst, captureReport, attemptUiaRead);
+        var status = BuildStatusMessage(attemptedUia, uiaUrl, activateFirst, captureReport, tabs, attemptUiaRead);
 
         return new BrowserObservationResult
         {
@@ -184,7 +189,8 @@ public sealed class BrowserObservationService : IBrowserObservationService
             Summary = BrowserTitleRules.BuildSummary(browserName, pageTitle, domain, urlSource),
             StatusMessage = status,
             CaptureReport = captureReport,
-            CapturePreview = captureReport?.FormattedSummary ?? string.Empty
+            CapturePreview = captureReport?.FormattedSummary ?? string.Empty,
+            Tabs = tabs
         };
     }
 
@@ -193,12 +199,18 @@ public sealed class BrowserObservationService : IBrowserObservationService
         string? uiaUrl,
         bool activatedWindow,
         BrowserCaptureReport? captureReport,
+        IReadOnlyList<BrowserTabInfo> tabs,
         bool userRequestedUia)
     {
         var hasSections = captureReport?.Sections.Count > 0;
+        var hasTabs = tabs.Count > 0;
 
-        if (activatedWindow && hasSections)
-            return "Browser activated — snapshot captured. Focus returned to winSpark.";
+        if (activatedWindow && (hasSections || hasTabs))
+        {
+            return hasTabs
+                ? $"Browser activated — snapshot captured ({tabs.Count} tab(s) detected). Use Actions below. Focus returned to winSpark."
+                : "Browser activated — snapshot captured. Focus returned to winSpark.";
+        }
 
         if (activatedWindow)
             return "Browser activated — title/URL updated. Focus returned to winSpark.";

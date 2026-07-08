@@ -1,4 +1,4 @@
-﻿winSpark - tester package (built 20260706-1550)
+﻿winSpark - tester package (built 20260708-1311)
 ==========================================
 
 REQUIREMENTS
@@ -165,4 +165,4 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
     - Click "More info" -> "Run anyway" (unsigned local build)
 
 ----------------------------------------------------------------------
-Build: 20260706-1550
+Build: 20260708-1311
