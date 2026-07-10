@@ -40,4 +40,7 @@ public static class WinSparkConstants
     public const int DefaultAiMaxTokens = 4096;
     public const int DefaultAiRateLimitPerMinute = 60;
     public const string DefaultAiSessionId = "default";
+
+    /// <summary>Client/demo focus: automation rules still run but do not raise Windows toasts.</summary>
+    public const bool SuppressAutomationToastNotifications = true;
 }

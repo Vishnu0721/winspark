@@ -19,6 +19,20 @@ public static class WhatsAppFetchSendOutcomeRules
             : WhatsAppSendOutcome.Unknown;
     }
 
+    /// <summary>
+    /// Fetch-Webhook: paste+Enter succeeded, active header was confirmed before paste,
+    /// and no explicit wrong chat is visible after send.
+    /// </summary>
+    public static bool TrustFetchRelayPasteDelivery(
+        bool pasteAttempted,
+        bool enterDelivered,
+        bool explicitWrongChatOnScreen,
+        bool targetHeaderConfirmedBeforePaste) =>
+        pasteAttempted &&
+        enterDelivered &&
+        targetHeaderConfirmedBeforePaste &&
+        !explicitWrongChatOnScreen;
+
     /// <summary>Session fast-path must not send when the live header no longer matches the target.</summary>
     public static bool ShouldFallBackToFullNavigation(bool headerConfirmedBeforePaste) =>
         !headerConfirmedBeforePaste;

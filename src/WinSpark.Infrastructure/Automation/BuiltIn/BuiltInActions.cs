@@ -92,6 +92,12 @@ internal sealed class ShowNotificationAction : IAutomationAction
             CommunicationWindowParser.ExtractUnreadCount(context.WindowTitle) == 0)
             return Task.FromResult(AutomationActionResult.Succeeded("Skipped — no unread messages in window title"));
 
+        if (WinSparkConstants.SuppressAutomationToastNotifications)
+        {
+            _logger.LogInformation("Automation notification suppressed: {Title} — {Message}", title, message);
+            return Task.FromResult(AutomationActionResult.Succeeded($"Notification suppressed: {message}"));
+        }
+
         try
         {
             new ToastContentBuilder()

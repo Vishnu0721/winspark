@@ -47,6 +47,7 @@ Share `dist\winSpark-test-win-x64.zip`. Testers unzip and run `winSpark.exe`.
 |------|-----|
 | **One instance only** | Enforced at startup — prevents port 5001 conflicts and focus chaos |
 | **Windows 10 19041+ / Win 11** | Matches the app target; older Windows is blocked at startup |
+| **Official zip only** | Share `dist\winSpark-test-win-x64.zip` — same Release bits for every tester |
 | **Your chat names** | WhatsApp lists differ per account — type/pick names from *their* sidebar |
 | **Refresh vs Monitor** | Refresh = read-only title; Monitor = brief activate + snapshot + return to winSpark |
 | **Display 100–150% scale** | WhatsApp OCR/layout uses relative regions; extreme 4K/maximized may need a larger WhatsApp window |

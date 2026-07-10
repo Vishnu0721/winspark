@@ -24,6 +24,8 @@ $StabilityTestFilter = @(
     "FullyQualifiedName~LiveConversationReadyForPaste",
     "FullyQualifiedName~WhatsAppChatOpen",
     "FullyQualifiedName~WhatsAppUnreadChatListParser",
+    "FullyQualifiedName~WhatsAppFetchSendOutcome",
+    "FullyQualifiedName~WhatsAppFullWindowScreenOcr",
     "FullyQualifiedName~Browser",
     "FullyQualifiedName~AppObservation",
     "FullyQualifiedName~WindowObservation",
@@ -59,6 +61,28 @@ if (Test-Path $PluginsSrc) {
     Copy-Item $PluginsSrc $PluginsDst -Recurse -Force
 }
 
+function Test-PublishedTesterLayout {
+    param([string]$Dir)
+    $required = @(
+        "winSpark.exe",
+        "winSpark.dll",
+        "WinSpark.Domain.dll",
+        "WinSpark.Infrastructure.dll",
+        "WinSpark.AI.dll",
+        "winSpark.runtimeconfig.json",
+        "e_sqlite3.dll",
+        "TESTERS.txt",
+        "plugins\SampleNotepadPlugin\SampleNotepadPlugin.dll",
+        "plugins\SampleCalculatorPlugin\SampleCalculatorPlugin.dll"
+    )
+    foreach ($rel in $required) {
+        $full = Join-Path $Dir $rel
+        if (-not (Test-Path $full)) {
+            throw "Published layout incomplete - missing: $rel"
+        }
+    }
+}
+
 $TestersTxt = @"
 winSpark - tester package (built $Version)
 ==========================================
@@ -89,6 +113,19 @@ WORKS THE SAME ON OTHER PCs (portability)
 
   Display: 1920x1080 or 1366x768 with 100%-125% scale is tested; very small
   or maximized-on-4K windows may need a slightly larger WhatsApp window.
+
+----------------------------------------------------------------------
+SAME BEHAVIOR AS DEVELOPER (every tester / client)
+----------------------------------------------------------------------
+
+  - Use ONLY this zip — do not copy single DLLs from another PC or run
+    a Debug build from Visual Studio on a tester machine.
+  - Everyone runs the same self-contained Release build (winSpark.exe).
+  - Settings and chat bindings live in %LocalAppData%\winSpark\ per
+    Windows user — that is expected; follow the same UI steps on each PC.
+  - Chat names differ per WhatsApp account; webhook host is always
+    localhost:5001 while winSpark is open on that same machine.
+  - One winSpark instance only (second launch is blocked by design).
 
 ----------------------------------------------------------------------
 BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
@@ -231,6 +268,9 @@ Build: $Version
 "@
 
 Set-Content -Path (Join-Path $OutDir "TESTERS.txt") -Value $TestersTxt -Encoding UTF8
+
+Write-Host "==> Verifying published layout (tester parity)..." -ForegroundColor Cyan
+Test-PublishedTesterLayout -Dir $OutDir
 
 Write-Host "==> Creating zip: $ZipPath ..." -ForegroundColor Cyan
 $DistDir = Split-Path $ZipPath -Parent

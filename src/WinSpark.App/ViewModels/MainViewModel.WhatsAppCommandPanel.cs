@@ -1,8 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-
 using CommunityToolkit.Mvvm.Input;
-
-
 
 namespace WinSpark.App.ViewModels;
 

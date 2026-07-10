@@ -210,6 +210,59 @@ internal static class WhatsAppFullWindowScreenOcr
     }
 
     /// <summary>
+    /// Send guard: right-pane active header only — never treat sidebar/search list names as target open.
+    /// </summary>
+    public static bool ConfirmsActiveConversationHeader(Snapshot snap, string chatName, bool? composeReady = null)
+    {
+        if (string.IsNullOrWhiteSpace(chatName))
+            return false;
+
+        if (RightPaneHeaderMatches(snap, chatName))
+            return true;
+
+        var headerLine = ReadRightPaneHeaderLine(snap);
+        if (string.IsNullOrWhiteSpace(headerLine))
+            return false;
+
+        return NamesFuzzyMatch(chatName, headerLine);
+    }
+
+    /// <summary>
+    /// True when the right-pane header shows a clearly different chat (ignores sidebar/search names).
+    /// </summary>
+    public static bool ShowsActiveDifferentChat(Snapshot snap, string expectedChatName)
+    {
+        var headerLine = ReadRightPaneHeaderLine(snap);
+        if (string.IsNullOrWhiteSpace(headerLine))
+            return false;
+        if (!WhatsAppChatNameRules.IsLikelyChatName(headerLine))
+            return false;
+        if (NamesFuzzyMatch(expectedChatName, headerLine))
+            return false;
+
+        return !WhatsAppChatNameRules.OcrLikelyMatches(expectedChatName, headerLine) &&
+               VisualChatDetector.ChatNameMatchConfidence(headerLine, expectedChatName)
+               < WhatsAppConversationGate.DifferentChatMaxConfidence;
+    }
+
+    /// <summary>
+    /// OCR-only send guard using active header only (no sidebar name bleed).
+    /// </summary>
+    public static bool LiveConversationReadyForStrictHeaderPaste(Snapshot snap, string chatName, bool composeReady)
+    {
+        if (ShowsActiveDifferentChat(snap, chatName))
+            return false;
+
+        if (LooksLikeChatListWithoutConversation(snap))
+            return false;
+
+        if (ConfirmsActiveConversationHeader(snap, chatName, composeReady))
+            return true;
+
+        return composeReady && ConfirmsActiveConversationHeader(snap, chatName, composeReady);
+    }
+
+    /// <summary>
     /// OCR-only send guard: paste only when the target conversation is visibly open right now.
     /// Session flags from verify are intentionally ignored — user may have closed the chat.
     /// </summary>

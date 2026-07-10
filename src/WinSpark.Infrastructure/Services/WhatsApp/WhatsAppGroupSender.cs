@@ -264,6 +264,13 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
     public void RestoreWinSparkAfterBriefCapture(long winSparkHandle, long previousForeground = 0) =>
         WhatsAppForegroundHelper.RestoreWinSparkAfterBriefCapture(winSparkHandle, previousForeground);
 
+    private enum TargetReadiness
+    {
+        Ready,
+        WrongChat,
+        NeedsReopen
+    }
+
     private async Task<WhatsAppGroupSendResult> SendToGroupCoreAsync(
         string groupName,
         string messageText,
@@ -278,35 +285,37 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (!await EnsureWhatsAppForegroundForSendAsync(handle, cancellationToken).ConfigureAwait(false))
             return WhatsAppGroupSendResult.Failed("Could not bring WhatsApp to foreground.");
 
-        // Send contract (stable — do not bypass with session flags alone):
-        //   wrong chat  → reopen
-        //   gate/live OCR confirms target on screen → paste
-        //   chat list / welcome / inconclusive → reopen (reliable engine, same as verify)
-        var gate = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-
-        if (!gate.IsWrongChat &&
-            (gate.IsTargetOpen ||
-             await IsLiveTargetConversationOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false)))
+        switch (await AssessTargetReadinessAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
         {
-            MarkChatOpenInSession(groupName);
-            _logger.LogInformation(
-                "[GroupSender] '{Group}' paste+Enter ({Reason})",
-                groupName,
-                gate.IsTargetOpen ? "gate confirmed" : "live screen confirmed");
-            var openResult = await SendAfterNavigationAsync(handle, groupName, messageText, cancellationToken)
-                .ConfigureAwait(false);
-            if (openResult.Outcome == WhatsAppSendOutcome.Delivered)
+            case TargetReadiness.Ready:
                 MarkChatOpenInSession(groupName);
-            else if (openResult.Outcome == WhatsAppSendOutcome.Failed)
+                _logger.LogInformation("[GroupSender] '{Group}' active header confirmed — paste+Enter", groupName);
+                var openResult = await SendAfterNavigationAsync(handle, groupName, messageText, cancellationToken)
+                    .ConfigureAwait(false);
+                if (openResult.Outcome == WhatsAppSendOutcome.Delivered)
+                    MarkChatOpenInSession(groupName);
+                else if (openResult.Outcome == WhatsAppSendOutcome.Failed)
+                    ClearChatOpenInSession(groupName);
+                return openResult;
+
+            case TargetReadiness.WrongChat:
+                _logger.LogInformation("[GroupSender] '{Group}' wrong chat on screen — reopen before send", groupName);
                 ClearChatOpenInSession(groupName);
-            return openResult;
+                return await ReopenAndSendAsync(handle, groupName, messageText, cancellationToken).ConfigureAwait(false);
+
+            default:
+                _logger.LogInformation("[GroupSender] '{Group}' target header not confirmed — reopen before send", groupName);
+                ClearChatOpenInSession(groupName);
+                return await ReopenAndSendAsync(handle, groupName, messageText, cancellationToken).ConfigureAwait(false);
         }
+    }
 
-        // Not the target on screen — reopen exactly once (cached sidebar click, else one search).
-        _logger.LogInformation("[GroupSender] '{Group}' not open (state={State}) — single reopen before send",
-            groupName, gate.State);
-        ClearChatOpenInSession(groupName);
-
+    private async Task<WhatsAppGroupSendResult> ReopenAndSendAsync(
+        long handle,
+        string groupName,
+        string messageText,
+        CancellationToken cancellationToken)
+    {
         BoundGroups.TryGetValue(NormalizeGroupKey(groupName), out var preferredBinding);
         var preferred = preferredBinding ?? new BoundGroupTarget(groupName, 0, 0, "VerifiedName");
 
@@ -325,8 +334,52 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
     }
 
     /// <summary>
-    /// Live proof the target conversation is on screen right now.
-    /// Session flags are never enough — user may have closed the chat since verify/send.
+    /// Right-pane header only — sidebar/search name hits never count as target open.
+    /// </summary>
+    private async Task<TargetReadiness> AssessTargetReadinessAsync(
+        long handle,
+        string groupName,
+        CancellationToken cancellationToken)
+    {
+        var expected = ResolveExpectedChatName(groupName);
+
+        if (IsWrongChatOpenLight(handle, expected))
+            return TargetReadiness.WrongChat;
+
+        if (IsTargetOpenLight(handle, expected))
+            return TargetReadiness.Ready;
+
+        var snap = await WhatsAppFullWindowScreenOcr.CaptureAsync(_capture, _ocr, handle, cancellationToken)
+            .ConfigureAwait(false);
+        if (snap is null)
+            return TargetReadiness.NeedsReopen;
+
+        if (WhatsAppFullWindowScreenOcr.ShowsActiveDifferentChat(snap, expected))
+            return TargetReadiness.WrongChat;
+
+        if (WhatsAppFullWindowScreenOcr.LooksLikeChatListWithoutConversation(snap))
+            return TargetReadiness.NeedsReopen;
+
+        var composeVisible = WhatsAppConversationStateHelper.HasVisibleComposeInput(handle);
+        if (WhatsAppFullWindowScreenOcr.ConfirmsActiveConversationHeader(snap, expected, composeVisible))
+            return TargetReadiness.Ready;
+
+        return TargetReadiness.NeedsReopen;
+    }
+
+    private string ResolveExpectedChatName(string groupName)
+    {
+        if (BoundGroups.TryGetValue(NormalizeGroupKey(groupName), out var bound) &&
+            !string.IsNullOrWhiteSpace(bound.ChatName))
+        {
+            return bound.ChatName;
+        }
+
+        return groupName;
+    }
+
+    /// <summary>
+    /// Live proof the target conversation is on screen — active header only.
     /// </summary>
     private async Task<bool> IsLiveTargetConversationOpenAsync(
         long handle,
@@ -344,7 +397,27 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         var composeReady = WhatsAppConversationStateHelper.HasVisibleComposeInput(handle) ||
                            WhatsAppConversationStateHelper.WaitForVisibleComposeInput(handle, 1200);
 
-        return WhatsAppFullWindowScreenOcr.LiveConversationReadyForPaste(snap, groupName, composeReady);
+        return WhatsAppFullWindowScreenOcr.LiveConversationReadyForStrictHeaderPaste(snap, groupName, composeReady);
+    }
+
+    private async Task<bool> IsActiveConversationHeaderConfirmedAsync(
+        long handle,
+        string groupName,
+        CancellationToken cancellationToken)
+    {
+        var expected = ResolveExpectedChatName(groupName);
+        if (IsTargetOpenLight(handle, expected))
+            return true;
+
+        var snap = await WhatsAppFullWindowScreenOcr.CaptureAsync(_capture, _ocr, handle, cancellationToken)
+            .ConfigureAwait(false);
+        if (snap is null)
+            return false;
+
+        return WhatsAppFullWindowScreenOcr.ConfirmsActiveConversationHeader(
+            snap,
+            expected,
+            WhatsAppConversationStateHelper.HasVisibleComposeInput(handle));
     }
 
     /// <summary>
@@ -368,8 +441,8 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             if (WhatsAppMouseHelper.TryClickWhatsAppWindow(handle, preferredTarget.ClickScreenX, preferredTarget.ClickScreenY))
             {
                 await Task.Delay(500, cancellationToken).ConfigureAwait(false);
-                var afterClick = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-                if (afterClick.IsTargetOpen)
+                if (await IsActiveConversationHeaderConfirmedAsync(handle, groupName, cancellationToken)
+                        .ConfigureAwait(false))
                 {
                     StoreBinding(groupName, preferredTarget with { ChatOpenInSession = true });
                     return true;
@@ -393,16 +466,9 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         _logger.LogInformation("[GroupSender] '{Group}' single reliable search-open for send", groupName);
 
         var reliableOpen = await _reliable.OpenAndVerifyAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-        if (reliableOpen.Success)
+        if (reliableOpen.Success &&
+            await IsActiveConversationHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
         {
-            var afterReliable = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-            if (afterReliable.IsWrongChat)
-            {
-                _lastReopenFailureDetail =
-                    $"A different chat ('{afterReliable.ActiveChatName}') is open — '{groupName}' could not be opened.";
-                return false;
-            }
-
             StoreBinding(groupName, new BoundGroupTarget(
                 string.IsNullOrWhiteSpace(reliableOpen.MatchedName) ? groupName : reliableOpen.MatchedName,
                 trustedX,
@@ -410,6 +476,13 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
                 "ReliableSendReopen",
                 ChatOpenInSession: true));
             return true;
+        }
+
+        if (reliableOpen.WrongChat)
+        {
+            _lastReopenFailureDetail =
+                $"A different chat ('{reliableOpen.MatchedName}') is open — '{groupName}' could not be opened.";
+            return false;
         }
 
         _logger.LogInformation("[GroupSender] '{Group}' reliable reopen missed — ChatNav fallback", groupName);
@@ -434,12 +507,7 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             return false;
         }
 
-        // Accept only when the gate confirms the target chat itself. The gate's own
-        // TargetOpen state already covers "compose visible + header/band match" (WebView2
-        // header cases) — accepting on ComposeVisible alone (with no name confirmation)
-        // would let a different chat's compose box pass as "open" whenever its header text
-        // is ambiguous rather than clearly different. Compose alone is NEVER "open".
-        if (afterOpen.IsTargetOpen)
+        if (await IsActiveConversationHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
         {
             var matched = string.IsNullOrWhiteSpace(opened.ChatName) ? groupName : opened.ChatName;
             StoreBinding(groupName, new BoundGroupTarget(
@@ -451,7 +519,7 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             return true;
         }
 
-        // No target, no compose, not wrong: genuinely nothing usable open.
+        // No target header confirmed — do not paste into an ambiguous chat.
         _lastReopenFailureDetail = reliableOpen.Detail.Length > 0
             ? reliableOpen.Detail
             : opened.FailureReason.Length > 0
@@ -471,41 +539,66 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         long handle,
         string groupName,
         CancellationToken cancellationToken) =>
-        (await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false)).IsTargetOpen;
+        await IsActiveConversationHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
 
     private Task<bool> IsEmptyWelcomePanelAsync(long handle, CancellationToken cancellationToken) =>
         WhatsAppSidebarCaptureHelper.IsEmptyWelcomePanelAsync(_capture, _ocr, _layout, handle, cancellationToken);
+
+    private async Task<bool> IsActiveWrongChatAsync(
+        long handle,
+        string groupName,
+        CancellationToken cancellationToken)
+    {
+        var expected = ResolveExpectedChatName(groupName);
+        if (IsWrongChatOpenLight(handle, expected))
+            return true;
+
+        var snap = await WhatsAppFullWindowScreenOcr.CaptureAsync(_capture, _ocr, handle, cancellationToken)
+            .ConfigureAwait(false);
+        if (snap is null)
+            return false;
+
+        return WhatsAppFullWindowScreenOcr.ShowsActiveDifferentChat(snap, expected);
+    }
 
     private async Task<bool> IsWrongChatOpenAsync(
         long handle,
         string groupName,
         CancellationToken cancellationToken) =>
-        (await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false)).IsWrongChat;
+        await IsActiveWrongChatAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// Positive delivery evidence: message text in recent area AND target chat header confirmed.
+    /// Positive delivery evidence after paste+Enter.
     /// </summary>
     private async Task<bool> TryConfirmPositiveDeliveryAsync(
         long handle,
         string groupName,
         string messageText,
+        bool pasteAttempted,
+        bool enterDelivered,
+        bool targetHeaderConfirmedBeforePaste,
         CancellationToken cancellationToken)
     {
-        // Fast path: keyboard send already completed in this run. Confirm chat once and accept.
-        var trace = WhatsAppOperationTrace.Instance;
-        if (trace.SendTriggered &&
-            trace.SendEvidenceComplete &&
-            trace.LastSendUtc.HasValue &&
-            DateTime.UtcNow - trace.LastSendUtc.Value < TimeSpan.FromSeconds(20))
+        var expected = ResolveExpectedChatName(groupName);
+        var explicitWrong = IsExplicitWrongChatOnScreen(handle, expected) ||
+                            await IsActiveWrongChatAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+
+        if (WhatsAppFetchSendOutcomeRules.TrustFetchRelayPasteDelivery(
+                pasteAttempted,
+                enterDelivered,
+                explicitWrong,
+                targetHeaderConfirmedBeforePaste))
         {
-            var gate = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-            if (gate.IsTargetOpen)
-                return true;
-            if (gate.IsWrongChat)
-                return false;
+            _logger.LogInformation(
+                "[GroupSender] '{Group}' delivery confirmed via paste+Enter",
+                groupName);
+            return true;
         }
 
-        // OCR fallback: bounded retries, one gate + one recent-area probe per attempt.
+        if (pasteAttempted && enterDelivered && explicitWrong)
+            return false;
+
+        // OCR fallback when paste did not complete in this run (non relay paths).
         foreach (var delayMs in new[] { 150, 350, 650 })
         {
             if (delayMs > 0)
@@ -524,6 +617,29 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         }
 
         return false;
+    }
+
+    /// <summary>UIA-only wrong-chat signal — fast check before OCR.</summary>
+    private static bool IsWrongChatOpenLight(long handle, string groupName) =>
+        IsExplicitWrongChatOnScreen(handle, groupName);
+
+    private static bool IsTargetOpenLight(long handle, string groupName) =>
+        WhatsAppConversationStateHelper.IsSendableConversationOpen(handle, groupName);
+
+    /// <summary>UIA-only wrong-chat signal — fast and safe after paste+Enter.</summary>
+    private static bool IsExplicitWrongChatOnScreen(long handle, string groupName)
+    {
+        var active = WhatsAppConversationStateHelper.GetActiveConversationTitle(handle);
+        if (string.IsNullOrWhiteSpace(active))
+            return false;
+        if (WhatsAppChatNameRules.IsSystemOrListViewTitle(active))
+            return false;
+        if (!WhatsAppChatNameRules.IsLikelyChatName(active))
+            return false;
+
+        return !WhatsAppChatNameRules.ChatNamesMatch(groupName, active) &&
+               !WhatsAppChatNameRules.OcrLikelyMatches(groupName, active) &&
+               !WhatsAppFullWindowScreenOcr.NamesFuzzyMatch(groupName, active);
     }
 
     private async Task<bool> IsSentMessageVisibleInRecentAreaAsync(
@@ -602,19 +718,47 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         if (!await EnsureWhatsAppForegroundForSendAsync(handle, cancellationToken).ConfigureAwait(false))
             return WhatsAppGroupSendResult.Failed("WhatsApp not in foreground before send.");
 
-        if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+        if (await IsActiveWrongChatAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
         {
             ClearChatOpenInSession(groupName);
             return WhatsAppGroupSendResult.Failed(
                 $"Wrong chat is open — expected '{groupName}'. Message was not sent.");
         }
 
-        // Only a truly empty welcome panel (nothing open) blocks the paste. A failed
-        // header OCR on an open chat is NOT a hard failure — wrong-chat is guarded
-        // above and again after paste; delivery is trusted via paste+Enter.
+        var targetHeaderConfirmed =
+            await IsActiveConversationHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+        if (!targetHeaderConfirmed)
+        {
+            _logger.LogInformation(
+                "[GroupSender] '{Group}' active header missing before paste — one reopen",
+                groupName);
+            if (!await TryEnsureTargetChatOpenAsync(handle, groupName, null, cancellationToken).ConfigureAwait(false))
+            {
+                ClearChatOpenInSession(groupName);
+                return WhatsAppGroupSendResult.Failed(
+                    _lastReopenFailureDetail ?? WhatsAppChatOpenFailureMessages.CouldNotOpenThread(groupName));
+            }
+
+            if (await IsActiveWrongChatAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+            {
+                ClearChatOpenInSession(groupName);
+                return WhatsAppGroupSendResult.Failed(
+                    $"Wrong chat is open — expected '{groupName}'. Message was not sent.");
+            }
+
+            targetHeaderConfirmed =
+                await IsActiveConversationHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+            if (!targetHeaderConfirmed)
+            {
+                ClearChatOpenInSession(groupName);
+                return WhatsAppGroupSendResult.Failed(
+                    $"Could not confirm '{groupName}' is open before paste — message was not sent.");
+            }
+        }
+
+        // Empty welcome panel — extra reopen when nothing looks open.
         var emptyWelcome = await IsEmptyWelcomePanelAsync(handle, cancellationToken).ConfigureAwait(false);
-        if (emptyWelcome &&
-            !await TryConfirmTargetHeaderBeforePasteAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+        if (emptyWelcome)
         {
             _logger.LogInformation(
                 "[GroupSender] '{Group}' empty welcome panel before paste — one reopen",
@@ -626,11 +770,20 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
                     $"No usable chat open for '{groupName}' — message was not sent.");
             }
 
-            if (await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
+            if (await IsActiveWrongChatAsync(handle, groupName, cancellationToken).ConfigureAwait(false))
             {
                 ClearChatOpenInSession(groupName);
                 return WhatsAppGroupSendResult.Failed(
                     $"Wrong chat is open — expected '{groupName}'. Message was not sent.");
+            }
+
+            targetHeaderConfirmed =
+                await IsActiveConversationHeaderConfirmedAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+            if (!targetHeaderConfirmed)
+            {
+                ClearChatOpenInSession(groupName);
+                return WhatsAppGroupSendResult.Failed(
+                    $"Could not confirm '{groupName}' is open before paste — message was not sent.");
             }
         }
 
@@ -659,29 +812,25 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
             return WhatsAppGroupSendResult.Failed(failure);
         }
 
-        var wrongAfter = await IsWrongChatOpenAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
+        var wrongAfter = await IsActiveWrongChatAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
         if (wrongAfter)
         {
-            var gate = await EvaluateGateAsync(handle, groupName, cancellationToken).ConfigureAwait(false);
-            if (!WhatsAppFullWindowScreenOcr.NamesFuzzyMatch(groupName, gate.ActiveChatName))
-            {
-                ClearChatOpenInSession(groupName);
-                _logger.LogWarning(
-                    "[GroupSender] '{Group}' wrong chat open after paste+Enter",
-                    groupName);
-                return WhatsAppGroupSendResult.Failed(
-                    $"Wrong chat open after send — message may not have reached '{groupName}'.");
-            }
+            ClearChatOpenInSession(groupName);
+            _logger.LogWarning(
+                "[GroupSender] '{Group}' wrong chat open after paste+Enter",
+                groupName);
+            return WhatsAppGroupSendResult.Failed(
+                $"Wrong chat open after send — message may not have reached '{groupName}'.");
         }
 
         var positiveDelivery = await TryConfirmPositiveDeliveryAsync(
-                handle, groupName, messageText, cancellationToken)
+                handle, groupName, messageText, result.Sent, result.EnterDelivered, targetHeaderConfirmed, cancellationToken)
             .ConfigureAwait(false);
 
         var outcome = WhatsAppFetchSendOutcomeRules.ResolvePostPasteOutcome(
             result.Sent,
             result.EnterDelivered,
-            wrongChatDetected: false,
+            wrongChatDetected: wrongAfter,
             positiveDeliveryEvidence: positiveDelivery);
 
         if (outcome == WhatsAppSendOutcome.Delivered)

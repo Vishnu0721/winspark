@@ -19,6 +19,34 @@ public sealed class WhatsAppFetchSendOutcomeTests
     }
 
     [Fact]
+    public void TrustFetchRelayPasteDelivery_WhenPasteEnterOkAndNoWrongChat()
+    {
+        Assert.True(WhatsAppFetchSendOutcomeRules.TrustFetchRelayPasteDelivery(
+            pasteAttempted: true,
+            enterDelivered: true,
+            explicitWrongChatOnScreen: false,
+            targetHeaderConfirmedBeforePaste: true));
+
+        Assert.False(WhatsAppFetchSendOutcomeRules.TrustFetchRelayPasteDelivery(
+            pasteAttempted: true,
+            enterDelivered: true,
+            explicitWrongChatOnScreen: false,
+            targetHeaderConfirmedBeforePaste: false));
+
+        Assert.False(WhatsAppFetchSendOutcomeRules.TrustFetchRelayPasteDelivery(
+            pasteAttempted: true,
+            enterDelivered: true,
+            explicitWrongChatOnScreen: true,
+            targetHeaderConfirmedBeforePaste: true));
+
+        Assert.False(WhatsAppFetchSendOutcomeRules.TrustFetchRelayPasteDelivery(
+            pasteAttempted: false,
+            enterDelivered: true,
+            explicitWrongChatOnScreen: false,
+            targetHeaderConfirmedBeforePaste: true));
+    }
+
+    [Fact]
     public void ResolvePostPasteOutcome_PositiveEvidenceYieldsDelivered()
     {
         var outcome = WhatsAppFetchSendOutcomeRules.ResolvePostPasteOutcome(

@@ -1,4 +1,4 @@
-﻿winSpark - tester package (built 20260708-1311)
+﻿winSpark - tester package (built 20260710-0757)
 ==========================================
 
 REQUIREMENTS
@@ -27,6 +27,19 @@ WORKS THE SAME ON OTHER PCs (portability)
 
   Display: 1920x1080 or 1366x768 with 100%-125% scale is tested; very small
   or maximized-on-4K windows may need a slightly larger WhatsApp window.
+
+----------------------------------------------------------------------
+SAME BEHAVIOR AS DEVELOPER (every tester / client)
+----------------------------------------------------------------------
+
+  - Use ONLY this zip â€” do not copy single DLLs from another PC or run
+    a Debug build from Visual Studio on a tester machine.
+  - Everyone runs the same self-contained Release build (winSpark.exe).
+  - Settings and chat bindings live in %LocalAppData%\winSpark\ per
+    Windows user â€” that is expected; follow the same UI steps on each PC.
+  - Chat names differ per WhatsApp account; webhook host is always
+    localhost:5001 while winSpark is open on that same machine.
+  - One winSpark instance only (second launch is blocked by design).
 
 ----------------------------------------------------------------------
 BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
@@ -165,4 +178,4 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
     - Click "More info" -> "Run anyway" (unsigned local build)
 
 ----------------------------------------------------------------------
-Build: 20260708-1311
+Build: 20260710-0757

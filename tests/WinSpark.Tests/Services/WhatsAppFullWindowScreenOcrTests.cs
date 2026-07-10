@@ -243,6 +243,60 @@ public sealed class WhatsAppFullWindowScreenOcrTests
         Assert.False(WhatsAppFullWindowScreenOcr.LiveConversationReadyForPaste(snap, "Varshith CSE-C", composeReady: true));
     }
 
+    [Fact]
+    public void ConfirmsActiveConversationHeader_RejectsSidebarNameWhenDifferentHeaderOpen()
+    {
+        var snap = Snapshot(
+            """
+            Chats
+            Infosys
+            Pravallika
+            Type a message
+            """,
+            Line("Infosys", 80, 140, 120, 22),
+            Line("Pravallika", 520, 36, 140, 24),
+            Line("Type a message", 520, 740, 180, 22));
+
+        Assert.False(WhatsAppFullWindowScreenOcr.ConfirmsActiveConversationHeader(snap, "Infosys", composeReady: true));
+        Assert.True(WhatsAppFullWindowScreenOcr.ShowsActiveDifferentChat(snap, "Infosys"));
+    }
+
+    [Fact]
+    public void ConfirmsActiveConversationHeader_AcceptsMatchingRightPaneHeader()
+    {
+        var snap = Snapshot(
+            """
+            Chats
+            Pravallika
+            Infosys
+            Type a message
+            """,
+            Line("Pravallika", 80, 140, 120, 22),
+            Line("Infosys", 520, 36, 120, 24),
+            Line("Type a message", 520, 740, 180, 22));
+
+        Assert.True(WhatsAppFullWindowScreenOcr.ConfirmsActiveConversationHeader(snap, "Infosys", composeReady: true));
+        Assert.False(WhatsAppFullWindowScreenOcr.ShowsActiveDifferentChat(snap, "Infosys"));
+    }
+
+    [Fact]
+    public void LiveConversationReadyForStrictHeaderPaste_RejectsOldChatWhenTargetVisibleInSidebar()
+    {
+        var snap = Snapshot(
+            """
+            Chats
+            Infosys
+            Pravallika
+            Type a message
+            """,
+            Line("Infosys", 80, 140, 120, 22),
+            Line("Pravallika", 520, 36, 140, 24),
+            Line("Type a message", 520, 740, 180, 22));
+
+        Assert.False(WhatsAppFullWindowScreenOcr.LiveConversationReadyForStrictHeaderPaste(snap, "Infosys", composeReady: true));
+        Assert.True(WhatsAppFullWindowScreenOcr.LiveConversationReadyForStrictHeaderPaste(snap, "Pravallika", composeReady: true));
+    }
+
     private static WhatsAppFullWindowScreenOcr.Snapshot Snapshot(string text, params RecognizedTextLine[] lines) =>
         new(new OcrExtractionResult
         {

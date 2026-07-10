@@ -1,51 +1,40 @@
 {
-  "ranAtUtc": "2026-07-08T07:39:23.4786971Z",
+  "ranAtUtc": "2026-07-10T01:47:49.8471547Z",
   "whatsAppRunning": true,
-  "mainWindowTitle": "(1) WhatsApp",
-  "agentContext": "WhatsApp: 1 unread in \u0027WhatsApp\u0027.",
+  "mainWindowTitle": "WhatsApp",
+  "agentContext": "WhatsApp: \u0027WhatsApp\u0027 \u2014 latest: Your personal messages are",
   "conversationTitle": "WhatsApp",
-  "unreadCount": 1,
-  "resolvedHandle": 133506,
+  "unreadCount": 0,
+  "resolvedHandle": 263696,
   "boundProcessName": "msedgewebview2",
   "observationWindows": [
     {
-      "Handle": 133506,
-      "Title": "(1) WhatsApp",
+      "Handle": 263696,
+      "Title": "WhatsApp",
       "ProcessName": "msedgewebview2.exe",
+      "IsActive": false
+    },
+    {
+      "Handle": 263838,
+      "Title": "WhatsApp",
+      "ProcessName": "WhatsApp.Root.exe",
       "IsActive": false
     }
   ],
   "sidebar": {
-    "Success": true,
-    "UnreadChatCount": 4,
-    "Source": "TieredScan\u002BChatListFallback\u002BLeftPanelOCR\u002B4Chats",
-    "FailureReason": null,
-    "chatNames": [
-      {
-        "ChatName": "src  WinSpark.Domain  Enums  Appo",
-        "UnreadCount": 2
-      },
-      {
-        "ChatName": "ark-test",
-        "UnreadCount": 5
-      },
-      {
-        "ChatName": "Outlook",
-        "UnreadCount": 8
-      },
-      {
-        "ChatName": "Cursor",
-        "UnreadCount": 12
-      }
-    ]
+    "Success": false,
+    "UnreadChatCount": 0,
+    "Source": "TieredScan\u002BChatListFallback",
+    "FailureReason": "No verified unread chats \u2014 keep WhatsApp chat list visible and Refresh.",
+    "chatNames": []
   },
   "capture": {
-    "ChatName": "main \u003E Enums \u003E C\u0027 AppObservationKind.cs",
-    "LatestMessage": "Infrastructure\\connectors",
-    "MessageCount": 21,
-    "CaptureSource": "OCR-ScreenChat",
-    "CaptureFailureReason": 0,
-    "ProcessingSkipReason": null,
-    "preview": "Infrastructure\\connectors"
+    "ChatName": "WhatsApp",
+    "LatestMessage": "",
+    "MessageCount": 0,
+    "CaptureSource": "",
+    "CaptureFailureReason": 2,
+    "ProcessingSkipReason": "No chat open \u2014 keep an unread chat list visible, then click Open on a chat before capturing.",
+    "preview": ""
   }
 }
