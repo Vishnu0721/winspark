@@ -1,21 +1,15 @@
 {
-  "ranAtUtc": "2026-07-10T01:47:49.8471547Z",
+  "ranAtUtc": "2026-07-10T15:37:53.5561161Z",
   "whatsAppRunning": true,
   "mainWindowTitle": "WhatsApp",
-  "agentContext": "WhatsApp: \u0027WhatsApp\u0027 \u2014 latest: Your personal messages are",
+  "agentContext": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
   "conversationTitle": "WhatsApp",
   "unreadCount": 0,
-  "resolvedHandle": 263696,
-  "boundProcessName": "msedgewebview2",
+  "resolvedHandle": 132180,
+  "boundProcessName": "WhatsApp.Root",
   "observationWindows": [
     {
-      "Handle": 263696,
-      "Title": "WhatsApp",
-      "ProcessName": "msedgewebview2.exe",
-      "IsActive": false
-    },
-    {
-      "Handle": 263838,
+      "Handle": 132180,
       "Title": "WhatsApp",
       "ProcessName": "WhatsApp.Root.exe",
       "IsActive": false

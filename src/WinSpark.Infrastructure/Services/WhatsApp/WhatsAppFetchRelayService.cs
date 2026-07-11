@@ -105,10 +105,9 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             await EnsureLocalMockForBindingsAsync(cancellationToken).ConfigureAwait(false);
             await SyncSchedulerAsync(cancellationToken).ConfigureAwait(false);
             var bindings = await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false);
-            ScheduleInitialSidebarBindingIfNeeded(bindings);
             if (pollBindingsOnEnable)
             {
-                foreach (var binding in bindings.Where(b => b.IsEnabled))
+                foreach (var binding in GetEnabledBindingsOrdered(bindings))
                     await PollBindingAsync(binding.BindingId, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -130,47 +129,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         await SyncSchedulerAsync(cancellationToken).ConfigureAwait(false);
         await EnsureLocalMockForBindingsAsync(cancellationToken).ConfigureAwait(false);
 
-        var groupName = binding.GroupName;
-        _ = BindGroupInBackgroundAsync(groupName);
-
         NotifyStatusChanged();
-    }
-
-    private async Task BindGroupInBackgroundAsync(string groupName)
-    {
-        if (_groupSender.HasCachedGroupBinding(groupName))
-            return;
-
-        try
-        {
-            var resolved = await _groupSender.ResolveGroupBindingAsync(groupName).ConfigureAwait(false);
-            if (resolved.Success)
-            {
-                _logger.LogInformation(
-                    "Fetch-Webhook bound group '{Group}' to sidebar chat '{Match}' at {X},{Y} via {Source}",
-                    resolved.GroupName,
-                    resolved.MatchedChatName,
-                    resolved.ClickScreenX,
-                    resolved.ClickScreenY,
-                    resolved.Source);
-                _monitorActivity.Record(
-                    groupName,
-                    "Chat bind",
-                    $"Bound to '{resolved.MatchedChatName}' via {resolved.Source}");
-            }
-            else
-            {
-                _logger.LogWarning(
-                    "Fetch-Webhook could not bind group '{Group}' to sidebar: {Reason}",
-                    resolved.GroupName,
-                    resolved.FailureReason);
-                _monitorActivity.Record(groupName, "Chat bind", $"Failed — {resolved.FailureReason}");
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Fetch-Webhook background bind failed for group '{Group}'", groupName);
-        }
     }
 
     public async Task DeleteBindingAsync(string bindingId, CancellationToken cancellationToken = default)
@@ -212,7 +171,6 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         if (binding is not null && _relayEnabled)
         {
             _scheduler.StartOrUpdate(binding.BindingId, binding.PollIntervalSeconds);
-            _ = BindGroupInBackgroundAsync(binding.GroupName);
             await ProcessRetriesForBindingAsync(binding, cancellationToken).ConfigureAwait(false);
             await PollBindingAsync(bindingId, cancellationToken).ConfigureAwait(false);
             LastTickHint = $"Resumed {binding.GroupName.Trim()} — polling active.";
@@ -240,13 +198,14 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         if (lines.Count == 0)
             return;
 
+        var targetGroup = groupName.Trim();
         foreach (var line in lines)
-            _localMock.InjectMessage(groupName, line);
+            _localMock.InjectMessage(targetGroup, line);
 
-        var queued = _localMock.GetQueuedCount(groupName);
+        var queued = _localMock.GetQueuedCount(targetGroup);
         LastTickHint = lines.Count == 1
-            ? $"Queued 1 message for {groupName.Trim()} ({queued} pending) — next poll will relay it."
-            : $"Queued {lines.Count} messages for {groupName.Trim()} ({queued} pending) — one per poll.";
+            ? $"Queued 1 message for {targetGroup} ({queued} pending) — next poll will relay it."
+            : $"Queued {lines.Count} messages for {targetGroup} ({queued} pending) — one per poll.";
         NotifyStatusChanged();
     }
 
@@ -258,28 +217,10 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         await EnsureLocalMockForBindingsAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private void ScheduleInitialSidebarBindingIfNeeded(IReadOnlyList<WhatsAppFetchBindingEntity> bindings)
-    {
-        if (!_relayEnabled)
-            return;
-
-        ScheduleSidebarBindingForGroups(bindings.Where(b => b.IsEnabled).Select(b => b.GroupName));
-    }
-
-    private void ScheduleSidebarBindingForGroups(IEnumerable<string> groupNames)
-    {
-        foreach (var groupName in groupNames
-                     .Where(n => !string.IsNullOrWhiteSpace(n))
-                     .Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            _ = BindGroupInBackgroundAsync(groupName);
-        }
-    }
-
     public async Task TriggerPollNowAsync(CancellationToken cancellationToken = default)
     {
         var bindings = await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var binding in bindings.Where(b => b.IsEnabled))
+        foreach (var binding in GetEnabledBindingsOrdered(bindings))
             await PollBindingAsync(binding.BindingId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -426,10 +367,8 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
 
         if (!fetch.HasMessage || string.IsNullOrWhiteSpace(fetch.Message))
         {
-            var enabledBindings = await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false);
-            var enabledCount = enabledBindings.Count(b => b.IsEnabled);
             var queueHint = IsLocalhostPollUrl(binding.FetchUrl)
-                ? BuildLocalQueueHint(binding.GroupName, enabledCount)
+                ? BuildLocalQueueHint(binding.GroupName)
                 : string.Empty;
             await _repository.UpdateBindingStatusAsync(
                 binding.BindingId, "blank", now, null, null, queueHint, cancellationToken).ConfigureAwait(false);
@@ -440,13 +379,24 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                 ? _localMock.GetQueuedCount(binding.GroupName)
                 : 0;
             var pollDetail = queuedForGroup > 0
-                ? $"No message — {queuedForGroup} queued for this chat but poll URL may be wrong ({binding.FetchUrl})"
+                ? $"No message — {queuedForGroup} queued for {binding.GroupName}"
                 : "No message (HTTP OK, empty body)";
             _monitorActivity.Record(binding.GroupName, "Poll", pollDetail);
             NotifyStatusChanged();
             return;
         }
 
+        await ProcessFetchedMessageForTargetAsync(binding, fetch, now, relayGateHeld, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task ProcessFetchedMessageForTargetAsync(
+        WhatsAppFetchBindingEntity binding,
+        WhatsAppFetchApiResult fetch,
+        DateTime now,
+        bool relayGateHeld,
+        CancellationToken cancellationToken)
+    {
         var hash = WhatsAppFetchRelayRepository.ComputeContentHash(fetch.Message);
         var existing = await _repository.FindMessageAsync(binding.BindingId, fetch.ExternalId, hash, cancellationToken)
             .ConfigureAwait(false);
@@ -546,6 +496,13 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         else
             await SendStoredMessageAsync(binding, stored, cancellationToken).ConfigureAwait(false);
     }
+
+    private static List<WhatsAppFetchBindingEntity> GetEnabledBindingsOrdered(
+        IReadOnlyList<WhatsAppFetchBindingEntity> bindings) =>
+        bindings
+            .Where(b => b.IsEnabled)
+            .OrderBy(b => b.GroupName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     private async Task SendStoredMessageAsync(
         WhatsAppFetchBindingEntity binding,
@@ -684,21 +641,17 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         _localMock.EnsureStarted(FetchWebhookDefaults.MockPort);
 
         var bindings = await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false);
-        var roundRobinGroups = bindings
-            .Where(b => b.IsEnabled)
+        var enabledGroups = GetEnabledBindingsOrdered(bindings)
             .Select(b => b.GroupName.Trim())
             .Where(g => g.Length > 0)
             .ToList();
-        _localMock.ConfigureRoundRobinGroups(roundRobinGroups);
 
         LastTickHint = _localMock.IsListening
-            ? roundRobinGroups.Count switch
+            ? enabledGroups.Count switch
             {
-                0 => "Local mock API ready — add at least one enabled group binding.",
-                1 => $"Local mock API ready — POST {FetchWebhookDefaults.MockSharedInjectUrl} " +
-                     $"or {FetchWebhookDefaults.MockInjectUrlForGroup(roundRobinGroups[0])} → {roundRobinGroups[0]}",
-                _ => $"Local mock API ready — shared POST {FetchWebhookDefaults.MockSharedInjectUrl} " +
-                     $"round-robins: {string.Join(" → ", roundRobinGroups)}"
+                0 => "Local mock API ready — add at least one enabled chat binding.",
+                1 => $"Local mock API ready — POST {FetchWebhookDefaults.MockInjectUrlForGroup(enabledGroups[0])} → {enabledGroups[0]}",
+                _ => $"Local mock API ready — each chat has its own queue. Example: POST {FetchWebhookDefaults.MockInjectUrlForGroup(enabledGroups[0])}"
             }
             : "Local mock API failed to start on port 5001 — restart WinSpark (close all instances first).";
     }
@@ -750,20 +703,12 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             UpdatedAtUtc = binding.UpdatedAtUtc
         };
 
-    private string BuildLocalQueueHint(string groupName, int enabledBindingCount)
+    private string BuildLocalQueueHint(string groupName)
     {
         var queued = _localMock.GetQueuedCount(groupName);
-        if (queued > 0)
-            return $"{queued} message(s) queued — next poll will send one";
-
-        if (enabledBindingCount <= 1)
-        {
-            return $"Queue empty — POST {FetchWebhookDefaults.MockSharedInjectUrl} " +
-                   $"or {FetchWebhookDefaults.MockInjectUrlForGroup(groupName)}";
-        }
-
-        return $"Queue empty — POST {FetchWebhookDefaults.MockInjectUrlForGroup(groupName)} " +
-               $"or shared {FetchWebhookDefaults.MockSharedInjectUrl}";
+        return queued > 0
+            ? $"{queued} message(s) queued — next poll will send one"
+            : "Queue empty";
     }
 
     private static bool IsLocalhostPollUrl(string? url)

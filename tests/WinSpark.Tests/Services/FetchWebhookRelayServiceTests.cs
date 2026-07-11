@@ -263,6 +263,28 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MultipleBindings_SaveTwo_BothStayEnabled()
+    {
+        var service = CreateService();
+        await service.SaveBindingAsync(new WhatsAppFetchBindingEntity
+        {
+            GroupName = "Infosys",
+            FetchUrl = "http://example.com/webhook/infosys",
+            IsEnabled = true
+        });
+        await service.SaveBindingAsync(new WhatsAppFetchBindingEntity
+        {
+            GroupName = "Support",
+            FetchUrl = "http://example.com/webhook/support",
+            IsEnabled = true
+        });
+
+        var bindings = await service.GetBindingsAsync();
+        Assert.Equal(2, bindings.Count);
+        Assert.Equal(2, bindings.Count(b => b.IsEnabled));
+    }
+
+    [Fact]
     public async Task MultipleBindings_PauseOne_OtherStillPolls()
     {
         var calls = new List<string>();

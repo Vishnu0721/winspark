@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using WinSpark.Domain.Interfaces.Connectors;
 using WinSpark.Domain.Interfaces.Services;
 using WinSpark.Domain.Models.Connectors;
+using WinSpark.Domain.Utilities;
 
 namespace WinSpark.App.ViewModels;
 
@@ -23,6 +24,53 @@ public partial class MainViewModel
     [ObservableProperty] private bool _isVerifyingWebhook;
 
     public ObservableCollection<WhatsAppMonitorActivityViewModel> WhatsAppMonitorActivities { get; } = [];
+
+    [ObservableProperty]
+    private WhatsAppActivityLogViewMode _activityLogViewMode = WhatsAppActivityLogViewMode.AllChats;
+
+    public bool IsActivityLogAllChats
+    {
+        get => ActivityLogViewMode == WhatsAppActivityLogViewMode.AllChats;
+        set
+        {
+            if (!value || ActivityLogViewMode == WhatsAppActivityLogViewMode.AllChats)
+                return;
+
+            ActivityLogViewMode = WhatsAppActivityLogViewMode.AllChats;
+        }
+    }
+
+    public bool IsActivityLogSelectedChatOnly
+    {
+        get => ActivityLogViewMode == WhatsAppActivityLogViewMode.SelectedChatOnly;
+        set
+        {
+            if (!value || ActivityLogViewMode == WhatsAppActivityLogViewMode.SelectedChatOnly)
+                return;
+
+            ActivityLogViewMode = WhatsAppActivityLogViewMode.SelectedChatOnly;
+        }
+    }
+
+    public bool IsActivityLogVerifyAndSendOnly
+    {
+        get => ActivityLogViewMode == WhatsAppActivityLogViewMode.VerifyAndSendOnly;
+        set
+        {
+            if (!value || ActivityLogViewMode == WhatsAppActivityLogViewMode.VerifyAndSendOnly)
+                return;
+
+            ActivityLogViewMode = WhatsAppActivityLogViewMode.VerifyAndSendOnly;
+        }
+    }
+
+    partial void OnActivityLogViewModeChanged(WhatsAppActivityLogViewMode value)
+    {
+        OnPropertyChanged(nameof(IsActivityLogAllChats));
+        OnPropertyChanged(nameof(IsActivityLogSelectedChatOnly));
+        OnPropertyChanged(nameof(IsActivityLogVerifyAndSendOnly));
+        ReloadWhatsAppMonitorActivities();
+    }
 
     public string ChatBindingVerifyGlyph => IsChatBindingVerified switch
     {
@@ -63,11 +111,22 @@ public partial class MainViewModel
         return brush;
     }
 
-    public bool CanStartMonitoring =>
+    public bool CanStartMonitoring => HasEnabledFetchBindings();
+
+    public bool CanAddVerifiedChatToChats =>
         IsChatBindingVerified == true &&
         IsWebhookVerified == true &&
         !string.IsNullOrWhiteSpace(NewFetchGroupName) &&
-        !string.IsNullOrWhiteSpace(NewFetchUrl);
+        !string.IsNullOrWhiteSpace(NewFetchUrl) &&
+        !IsCurrentChatBindingSaved();
+
+    private void NotifyAddToChatsUiChanged() =>
+        OnPropertyChanged(nameof(CanAddVerifiedChatToChats));
+
+    internal bool HasEnabledFetchBindings() =>
+        WhatsAppFetchBindings.Any(b => b.IsEnabled);
+
+    private bool CanEnableFetchRelayToggle() => HasEnabledFetchBindings();
 
     private void InitializeWhatsAppMonitor(
         IWhatsAppGroupSender groupSender,
@@ -86,6 +145,7 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(ChatBindingVerifyGlyph));
         OnPropertyChanged(nameof(ChatBindingVerifyBrush));
         OnPropertyChanged(nameof(CanStartMonitoring));
+        NotifyAddToChatsUiChanged();
     }
 
     partial void OnIsWebhookVerifiedChanged(bool? value)
@@ -93,6 +153,7 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(WebhookVerifyGlyph));
         OnPropertyChanged(nameof(WebhookVerifyBrush));
         OnPropertyChanged(nameof(CanStartMonitoring));
+        NotifyAddToChatsUiChanged();
     }
 
     partial void OnNewFetchGroupNameChanged(string value)
@@ -113,8 +174,9 @@ public partial class MainViewModel
         ResetChatBindingVerification();
         ResetWebhookVerification();
         DisableMonitoringUntilReVerified(
-            "Chat name changed — verify chat ✓ and webhook ✓, then enable monitoring.");
+            "Chat name changed — verify chat ✓ and webhook ✓, then Add to Chats.");
         OnPropertyChanged(nameof(CanStartMonitoring));
+        NotifyAddToChatsUiChanged();
     }
 
     private void DisableMonitoringUntilReVerified(string statusMessage)
@@ -133,6 +195,7 @@ public partial class MainViewModel
     {
         ResetWebhookVerification();
         OnPropertyChanged(nameof(CanStartMonitoring));
+        NotifyAddToChatsUiChanged();
     }
 
     partial void OnSelectedWhatsAppChatChanged(UnreadChatItemViewModel? value)
@@ -227,9 +290,11 @@ public partial class MainViewModel
         finally
         {
             _whatsAppFetchRelayService.ResumePolling();
-            await _dispatcher.InvokeAsync(() => IsVerifyingChatBinding = false);
-            if (IsChatBindingVerified == true)
-                await PersistVerifiedBindingIfReadyAsync().ConfigureAwait(true);
+            await _dispatcher.InvokeAsync(() =>
+            {
+                IsVerifyingChatBinding = false;
+                NotifyAddToChatsUiChanged();
+            });
         }
     }
 
@@ -288,9 +353,11 @@ public partial class MainViewModel
         }
         finally
         {
-            await _dispatcher.InvokeAsync(() => IsVerifyingWebhook = false);
-            if (IsWebhookVerified == true)
-                await PersistVerifiedBindingIfReadyAsync().ConfigureAwait(true);
+            await _dispatcher.InvokeAsync(() =>
+            {
+                IsVerifyingWebhook = false;
+                NotifyAddToChatsUiChanged();
+            });
         }
     }
 
@@ -307,8 +374,20 @@ public partial class MainViewModel
         });
     }
 
-    private bool ShouldShowMonitorActivity(WhatsAppMonitorActivityEntry entry)
+    private bool ShouldShowMonitorActivity(WhatsAppMonitorActivityEntry entry) =>
+        ShouldIncludeInActivityLog(entry);
+
+    private bool ShouldIncludeInActivityLog(WhatsAppMonitorActivityEntry entry)
     {
+        if (ActivityLogViewMode == WhatsAppActivityLogViewMode.VerifyAndSendOnly &&
+            !WhatsAppMonitorActivityFormatter.IsVerifyOrSendEntry(entry))
+        {
+            return false;
+        }
+
+        if (ActivityLogViewMode != WhatsAppActivityLogViewMode.SelectedChatOnly)
+            return true;
+
         var tracked = NewFetchGroupName.Trim();
         if (string.IsNullOrWhiteSpace(tracked))
             return true;
@@ -319,14 +398,55 @@ public partial class MainViewModel
 
     private void ReloadWhatsAppMonitorActivities()
     {
-        var tracked = NewFetchGroupName.Trim();
-        var entries = string.IsNullOrWhiteSpace(tracked)
-            ? _whatsAppMonitorActivity.GetRecent(count: 100)
-            : _whatsAppMonitorActivity.GetRecent(tracked, 100);
+        IReadOnlyList<WhatsAppMonitorActivityEntry> entries;
+        if (ActivityLogViewMode == WhatsAppActivityLogViewMode.SelectedChatOnly)
+        {
+            var tracked = NewFetchGroupName.Trim();
+            entries = string.IsNullOrWhiteSpace(tracked)
+                ? _whatsAppMonitorActivity.GetRecent(count: 100)
+                : _whatsAppMonitorActivity.GetRecent(tracked, 100);
+        }
+        else
+        {
+            entries = _whatsAppMonitorActivity.GetRecent(count: 100);
+        }
 
         WhatsAppMonitorActivities.Clear();
         foreach (var entry in entries)
-            WhatsAppMonitorActivities.Add(new WhatsAppMonitorActivityViewModel(entry));
+        {
+            if (ShouldIncludeInActivityLog(entry))
+                WhatsAppMonitorActivities.Add(new WhatsAppMonitorActivityViewModel(entry));
+        }
+    }
+
+    internal void NotifyActivityLogFilterUiChanged()
+    {
+        OnPropertyChanged(nameof(IsActivityLogAllChats));
+        OnPropertyChanged(nameof(IsActivityLogSelectedChatOnly));
+        OnPropertyChanged(nameof(IsActivityLogVerifyAndSendOnly));
+        ReloadWhatsAppMonitorActivities();
+    }
+
+    internal void ApplySavedChannelVerificationState(string groupName)
+    {
+        IsChatBindingVerified = true;
+        IsWebhookVerified = true;
+        ChatBindingVerifyDetail = $"Saved chat '{groupName}' — chat binding OK";
+        WebhookVerifyDetail = "Webhook saved and previously verified";
+        OnPropertyChanged(nameof(CanStartMonitoring));
+    }
+
+    internal void ResetChannelFormForNewEntry()
+    {
+        SelectedFetchBinding = null;
+        NewFetchGroupName = string.Empty;
+        NewFetchUrl = string.Empty;
+        NewFetchApiKey = string.Empty;
+        FetchTestGroupName = string.Empty;
+        ResetChatBindingVerification();
+        ResetWebhookVerification();
+        OnPropertyChanged(nameof(CanStartMonitoring));
+        NotifyAddToChatsUiChanged();
     }
 
     internal void RecordMonitorActivity(string chatName, string category, string message)

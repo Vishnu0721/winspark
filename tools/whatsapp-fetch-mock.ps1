@@ -7,7 +7,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools/whatsapp-fetch-mock.ps1 -Group winspark -Count 500 -DelayMs 0
 #
 # Params:
-#   -Group    WhatsApp group name (default: winspark)
+#   -Group    WhatsApp chat name (default: winspark)
 #   -Count    Messages to queue. 0 = unlimited loop until Ctrl+C (default: 50)
 #   -DelayMs  Pause between single injects in loop mode (default: 250)
 #   -BatchSize Lines per inject-batch call in bulk mode (default: 100)
@@ -15,7 +15,6 @@
 
 param(
     [string]$Group = 'winspark',
-    [switch]$RoundRobin,
     [int]$Count = 50,
     [int]$DelayMs = 250,
     [int]$BatchSize = 100,
@@ -26,20 +25,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $base = 'http://localhost:5001'
 $groupEnc = [Uri]::EscapeDataString($Group)
-$injectUrl = if ($RoundRobin) { "$base/api/inject" } else { "$base/api/inject/$groupEnc" }
-$batchUrl = if ($RoundRobin) { "$base/api/inject-batch" } else { "$base/api/inject-batch/$groupEnc" }
+$injectUrl = "$base/api/inject/$groupEnc"
+$batchUrl = "$base/api/inject-batch/$groupEnc"
 $statusUrl = "$base/api/status"
 
 function Test-MockApi {
     try {
         $status = Invoke-RestMethod -Method GET -Uri $statusUrl -TimeoutSec 3
         Write-Host "Mock API OK - port $($status.port), queued total: $($status.queued)"
-        if ($status.sharedInject -ne $true) {
-            Write-Host "WARNING: shared /api/inject not available — close WinSpark, rebuild, restart."
-        }
-        elseif ($status.roundRobinOrder -and $RoundRobin) {
-            Write-Host "Round-robin order: $($status.roundRobinOrder -join ' -> ')"
-        }
         if ($status.groups) {
             $status.groups.PSObject.Properties | ForEach-Object {
                 Write-Host "  $($_.Name): $($_.Value) pending"
@@ -83,12 +76,7 @@ switch ($Mode) {
     'one' {
         $body = New-TestLine 1
         $r = Invoke-RestMethod -Method POST -Uri $injectUrl -Body $body
-        if ($RoundRobin) {
-            Write-Host "Queued 1 -> group $($r.group) (order: $($r.order -join ' -> '))"
-        }
-        else {
-            Write-Host "Queued 1 -> $($r.queued) pending for $Group"
-        }
+        Write-Host "Queued 1 -> $($r.queued) pending for $Group"
     }
     'bulk' {
         $remaining = $Count
@@ -104,7 +92,7 @@ switch ($Mode) {
             $remaining -= $take
             Write-Host "Batch $batchNum - added $take (total queued for $Group`: $($r.queued))"
         }
-        Write-Host "Done - $sent messages queued. Enable Fetch-Webhook relay to drain the queue."
+        Write-Host "Done - $sent messages queued for $Group. Enable monitoring to drain the queue."
     }
     'loop' {
         Write-Host "Unlimited loop - Ctrl+C to stop. Delay ${DelayMs}ms between injects."
@@ -114,7 +102,7 @@ switch ($Mode) {
             $body = New-TestLine $n
             try {
                 $r = Invoke-RestMethod -Method POST -Uri $injectUrl -Body $body
-                Write-Host "[$n] queued -> $($r.queued) pending"
+                Write-Host "[$n] queued -> $($r.queued) pending for $Group"
             }
             catch {
                 Write-Host "Inject failed - is WinSpark still running?"

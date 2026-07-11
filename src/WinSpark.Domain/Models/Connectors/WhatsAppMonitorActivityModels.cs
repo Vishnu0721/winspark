@@ -8,6 +8,13 @@ public sealed class WhatsAppMonitorActivityEntry
     public string Message { get; init; } = string.Empty;
 }
 
+public enum WhatsAppActivityLogViewMode
+{
+    AllChats,
+    SelectedChatOnly,
+    VerifyAndSendOnly
+}
+
 public sealed class WebhookProbeResult
 {
     public bool Success { get; init; }

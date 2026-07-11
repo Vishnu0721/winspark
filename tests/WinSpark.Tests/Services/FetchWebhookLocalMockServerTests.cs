@@ -1,6 +1,5 @@
 using System.Net.Http;
 using Microsoft.Extensions.Logging.Abstractions;
-using WinSpark.Domain.Models.Connectors;
 using WinSpark.Infrastructure.Services.WhatsApp;
 
 namespace WinSpark.Tests.Services;
@@ -9,54 +8,72 @@ public sealed class FetchWebhookLocalMockServerTests : IDisposable
 {
     private readonly WhatsAppFetchLocalMockServer _server =
         new(NullLogger<WhatsAppFetchLocalMockServer>.Instance);
-    private readonly int _port = 5900 + Random.Shared.Next(200);
+
+    private int StartServer()
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var port = 5910 + Random.Shared.Next(180);
+            _server.EnsureStarted(port);
+            if (_server.IsListening)
+                return port;
+            _server.Stop();
+        }
+
+        throw new InvalidOperationException("Mock server could not bind a test port");
+    }
 
     [Fact]
     public async Task Mock_ServesMessageOnceThenReturnsBlank()
     {
-        _server.EnsureStarted(_port);
+        var port = StartServer();
         _server.InjectMessage("Infosys", "test payload");
 
-        using var client = new HttpClient { BaseAddress = new Uri(_server.BaseUrl) };
+        using var client = new HttpClient { BaseAddress = new Uri($"http://localhost:{port}/") };
 
-        var first = await client.GetStringAsync("Infosys");
+        var first = await client.GetStringAsync("webhook/Infosys");
         Assert.Contains("test payload", first, StringComparison.Ordinal);
 
-        var second = await client.GetStringAsync("Infosys");
+        var second = await client.GetStringAsync("webhook/Infosys");
         Assert.True(string.IsNullOrWhiteSpace(second));
     }
 
     [Fact]
-    public async Task Mock_SharedInject_RoundRobinsAcrossConfiguredGroups()
+    public async Task Mock_SharedInject_RequiresPerChatPath()
     {
-        _server.ConfigureRoundRobinGroups(["Infosys", "winspark"]);
-        _server.EnsureStarted(_port);
-        using var client = new HttpClient { BaseAddress = new Uri($"http://localhost:{_port}/") };
+        var port = StartServer();
+        using var client = new HttpClient { BaseAddress = new Uri($"http://localhost:{port}/") };
 
-        var first = await client.PostAsync("api/inject", new StringContent("msg-one"));
-        first.EnsureSuccessStatusCode();
-        var second = await client.PostAsync("api/inject", new StringContent("msg-two"));
+        var response = await client.PostAsync("api/inject", new StringContent("msg-one"));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Mock_PerGroupInject_QueuesOnlyThatChat()
+    {
+        var port = StartServer();
+        using var client = new HttpClient { BaseAddress = new Uri($"http://localhost:{port}/") };
+
+        var post = await client.PostAsync("api/inject/Infosys", new StringContent("msg-one"));
+        post.EnsureSuccessStatusCode();
+        var second = await client.PostAsync("api/inject/winspark", new StringContent("msg-two"));
         second.EnsureSuccessStatusCode();
-        var third = await client.PostAsync("api/inject", new StringContent("msg-three"));
-        third.EnsureSuccessStatusCode();
 
-        Assert.Equal(2, _server.GetQueuedCount("Infosys"));
+        Assert.Equal(1, _server.GetQueuedCount("Infosys"));
         Assert.Equal(1, _server.GetQueuedCount("winspark"));
 
         var infosysBody = await client.GetStringAsync("webhook/Infosys");
         var winsparkBody = await client.GetStringAsync("webhook/winspark");
-        var infosysAgain = await client.GetStringAsync("webhook/Infosys");
 
         Assert.Contains("msg-one", infosysBody, StringComparison.Ordinal);
         Assert.Contains("msg-two", winsparkBody, StringComparison.Ordinal);
-        Assert.Contains("msg-three", infosysAgain, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Mock_PerGroupInject_Unchanged()
     {
-        _server.EnsureStarted(_port);
-        using var client = new HttpClient { BaseAddress = new Uri($"http://localhost:{_port}/") };
+        var port = StartServer();
+        using var client = new HttpClient { BaseAddress = new Uri($"http://localhost:{port}/") };
 
         var post = await client.PostAsync("api/inject/TestGroup", new StringContent("hello from inject"));
         post.EnsureSuccessStatusCode();
@@ -68,13 +85,13 @@ public sealed class FetchWebhookLocalMockServerTests : IDisposable
     [Fact]
     public async Task Mock_QueuesMultipleMessages()
     {
-        _server.EnsureStarted(_port);
+        var port = StartServer();
         _server.InjectMessage("winspark", "one");
         _server.InjectMessage("winspark", "two");
 
-        using var client = new HttpClient { BaseAddress = new Uri(_server.BaseUrl) };
-        var first = await client.GetStringAsync("winspark");
-        var second = await client.GetStringAsync("winspark");
+        using var client = new HttpClient { BaseAddress = new Uri($"http://localhost:{port}/") };
+        var first = await client.GetStringAsync("webhook/winspark");
+        var second = await client.GetStringAsync("webhook/winspark");
         Assert.Contains("one", first, StringComparison.Ordinal);
         Assert.Contains("two", second, StringComparison.Ordinal);
     }

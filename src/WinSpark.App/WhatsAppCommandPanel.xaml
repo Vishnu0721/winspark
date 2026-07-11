@@ -5,6 +5,7 @@
              Background="Transparent">
     <UserControl.Resources>
         <converters:InverseBoolConverter x:Key="InverseBool"/>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
 
         <!-- Dark console surface for activity log (matches winSpark sky/slate palette) -->
         <SolidColorBrush x:Key="ActivityLogBackgroundBrush" Color="#0F172A"/>
@@ -77,6 +78,112 @@
                    Foreground="{DynamicResource TextSecondaryBrush}"
                    TextWrapping="Wrap"
                    Margin="0,0,0,16"/>
+
+        <!-- Chats (multiple groups / personal chats) -->
+        <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,12" Padding="14">
+            <StackPanel>
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Chats" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1"
+                            Content="Add chat"
+                            Style="{DynamicResource SecondaryButtonStyle}"
+                            Command="{Binding AddWhatsAppChannelCommand}"
+                            Padding="10,4" FontSize="11"/>
+                </Grid>
+                <TextBlock Text="Each chat = one WhatsApp group or contact + one webhook URL. All enabled chats are monitored together."
+                           FontSize="10"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,8"/>
+                <ItemsControl ItemsSource="{Binding WhatsAppFetchBindings}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10,8"
+                                    Margin="0,0,0,6"
+                                    Background="{DynamicResource BackgroundBrush}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Width="8" Height="8" Margin="0,4,8,0" VerticalAlignment="Top"
+                                             Fill="{Binding StatusIndicator}"/>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="{Binding GroupName}" FontWeight="SemiBold" FontSize="12"/>
+                                        <TextBlock Text="{Binding StatusLine}" FontSize="10"
+                                                   Foreground="{DynamicResource AccentInfoBrush}"
+                                                   TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <WrapPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <Button Content="Use"
+                                                Padding="6,3" FontSize="10" Margin="0,0,4,0"
+                                                Style="{DynamicResource SecondaryButtonStyle}"
+                                                Command="{Binding DataContext.SelectWhatsAppChannelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"/>
+                                        <Button Content="Pause" Padding="6,3" FontSize="10" Margin="0,0,4,0"
+                                                Command="{Binding DataContext.PauseFetchBindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                        <Button Content="Resume" Padding="6,3" FontSize="10" Margin="0,0,4,0"
+                                                Command="{Binding DataContext.ResumeFetchBindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                        <Button Content="Remove" Padding="6,3" FontSize="10"
+                                                Style="{DynamicResource SecondaryButtonStyle}"
+                                                Command="{Binding DataContext.DeleteFetchBindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"/>
+                                    </WrapPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="No chats yet — verify one below, then it appears here. Use Add chat for more."
+                           FontSize="10"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding WhatsAppFetchBindings.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+        </Border>
 
         <!-- Chat to track -->
         <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,12" Padding="14">
@@ -171,6 +278,14 @@
                            Foreground="{DynamicResource AccentInfoBrush}"
                            TextWrapping="Wrap"
                            Margin="0,0,0,8"/>
+                <Button Content="Add to Chats"
+                        Style="{DynamicResource PrimaryButtonStyle}"
+                        Command="{Binding AddVerifiedChatToChatsCommand}"
+                        IsEnabled="{Binding CanAddVerifiedChatToChats}"
+                        HorizontalAlignment="Left"
+                        Padding="12,6"
+                        Margin="0,0,0,12"
+                        ToolTip="Adds the verified chat above to the Chats list — required before monitoring"/>
                 <TextBlock Text="Poll interval (seconds)" FontSize="10"
                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                 <TextBox Text="{Binding NewFetchPollIntervalSeconds, UpdateSourceTrigger=PropertyChanged}"
@@ -185,7 +300,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
                         <TextBlock Text="Monitoring" FontWeight="SemiBold"/>
-                        <TextBlock Text="Requires both ✓ verifications to enable."
+                        <TextBlock Text="Requires at least one chat in the list (Add to Chats)."
                                    FontSize="10"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="0,2,0,0"/>
@@ -224,8 +339,28 @@
         <!-- Activity log -->
         <Border Style="{DynamicResource CardBorderStyle}" Padding="14">
             <StackPanel>
-                <TextBlock Text="Activity log" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                <TextBlock Text="Every poll, verify, receive, and send action for this chat."
+                <TextBlock Text="Activity log" FontWeight="SemiBold"/>
+                <WrapPanel Margin="0,6,0,8">
+                    <RadioButton Content="All chats"
+                                 GroupName="ActivityLogFilter"
+                                 IsChecked="{Binding IsActivityLogAllChats, Mode=TwoWay}"
+                                 FontSize="11"
+                                 Margin="0,0,16,4"
+                                 VerticalAlignment="Center"/>
+                    <RadioButton Content="Selected chat only"
+                                 GroupName="ActivityLogFilter"
+                                 IsChecked="{Binding IsActivityLogSelectedChatOnly, Mode=TwoWay}"
+                                 FontSize="11"
+                                 Margin="0,0,16,4"
+                                 VerticalAlignment="Center"/>
+                    <RadioButton Content="Verify &amp; send only"
+                                 GroupName="ActivityLogFilter"
+                                 IsChecked="{Binding IsActivityLogVerifyAndSendOnly, Mode=TwoWay}"
+                                 FontSize="11"
+                                 Margin="0,0,0,4"
+                                 VerticalAlignment="Center"/>
+                </WrapPanel>
+                <TextBlock Text="Time, chat, action, and detail — scan down for ✓ SEND lines."
                            FontSize="10"
                            Foreground="{DynamicResource TextSecondaryBrush}"
                            Margin="0,0,0,8"/>
@@ -241,12 +376,52 @@
                              MaxHeight="280">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding DisplayLine, Mode=OneWay}"
-                                           TextWrapping="Wrap"
-                                           FontSize="11"
-                                           FontFamily="Consolas"
-                                           Padding="0,1"
-                                           Foreground="{StaticResource ActivityLogTextBrush}"/>
+                                <Grid Margin="0,1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="62"/>
+                                        <ColumnDefinition Width="140"/>
+                                        <ColumnDefinition Width="78"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding TimeDisplay, Mode=OneWay}"
+                                               FontSize="11"
+                                               FontFamily="Consolas"
+                                               Foreground="{StaticResource ActivityLogMutedBrush}"
+                                               VerticalAlignment="Top"/>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding ChannelDisplay, Mode=OneWay}"
+                                               FontSize="11"
+                                               FontFamily="Consolas"
+                                               Foreground="{StaticResource ActivityLogTextBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding ChannelDisplay, Mode=OneWay}"
+                                               Margin="4,0,0,0"
+                                               VerticalAlignment="Top"/>
+                                    <StackPanel Grid.Column="2"
+                                                Orientation="Horizontal"
+                                                Margin="4,0,0,0"
+                                                VerticalAlignment="Top">
+                                        <TextBlock Text="{Binding KindGlyph, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   FontFamily="Consolas"
+                                                   Foreground="{Binding KindAccentBrush, Mode=OneWay}"
+                                                   Margin="0,0,4,0"/>
+                                        <TextBlock Text="{Binding KindLabel, Mode=OneWay}"
+                                                   FontSize="10"
+                                                   FontFamily="Consolas"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{Binding KindAccentBrush, Mode=OneWay}"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="3"
+                                               Text="{Binding DetailText, Mode=OneWay}"
+                                               TextWrapping="Wrap"
+                                               FontSize="11"
+                                               FontFamily="Consolas"
+                                               Foreground="{StaticResource ActivityLogTextBrush}"
+                                               Margin="6,0,0,0"
+                                               VerticalAlignment="Top"/>
+                                </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -254,21 +429,56 @@
             </StackPanel>
         </Border>
 
-        <Expander Header="Local mock API (testing)" Margin="0,12,0,0">
+        <Expander Header="Local mock API (testing)" Margin="0,12,0,0" IsExpanded="False">
             <StackPanel Margin="0,8,0,0">
-                <TextBlock Text="{Binding LocalMockApiStatusText}" FontSize="10"
-                           Foreground="{DynamicResource AccentInfoBrush}"
-                           TextWrapping="Wrap" Margin="0,0,0,8"/>
-                <TextBlock Text="Queues a message for the chat above, then polls immediately."
-                           FontSize="10"
-                           Foreground="{DynamicResource TextSecondaryBrush}"
-                           TextWrapping="Wrap" Margin="0,0,0,8"/>
-                <TextBox Text="{Binding FetchTestMessageText, UpdateSourceTrigger=PropertyChanged}"
-                         Height="36" Margin="0,0,0,8"/>
-                <Button Content="Queue test message"
-                        Style="{DynamicResource SecondaryButtonStyle}"
-                        Command="{Binding InjectFetchTestMessageCommand}"
-                        HorizontalAlignment="Left" Padding="12,6"/>
+                <Border Background="{DynamicResource BackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="10,8"
+                        Margin="0,0,0,10">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="#94A3B8"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsLocalMockApiRunning}" Value="True">
+                                            <Setter Property="Fill" Value="#4ADE80"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Text="{Binding LocalMockApiStatusText}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{DynamicResource CardBorderStyle}" Padding="12">
+                    <StackPanel>
+                        <TextBlock Text="Queue test message" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,8"/>
+                        <TextBox Text="{Binding FetchTestMessageText, UpdateSourceTrigger=PropertyChanged}"
+                                 MinHeight="36"
+                                 Margin="0,0,0,10"
+                                 TextWrapping="Wrap"
+                                 AcceptsReturn="True"/>
+                        <Button Content="Queue test message"
+                                Style="{DynamicResource SecondaryButtonStyle}"
+                                Command="{Binding InjectFetchTestMessageCommand}"
+                                Padding="10,6"
+                                HorizontalAlignment="Stretch"
+                                ToolTip="Queue for the chat in the form above"/>
+                        <TextBlock Text="{Binding LocalMockQueueModeHint, Mode=OneWay}"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Expander>
     </StackPanel>

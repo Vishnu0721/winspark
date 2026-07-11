@@ -18,6 +18,7 @@ public partial class MainViewModel
     private bool _isHydratingFetchRelay;
     private bool _suppressRelayToggle;
     private bool _suppressBindingFormSync;
+    private bool _preferEmptyChannelForm;
     private CancellationTokenSource? _fetchRefreshDebounce;
 
     [ObservableProperty] private bool _isWhatsAppFetchRelayEnabled;
@@ -36,6 +37,8 @@ public partial class MainViewModel
 
     public ObservableCollection<WhatsAppFetchBindingViewModel> WhatsAppFetchBindings { get; } = [];
     public ObservableCollection<WhatsAppFetchMessageViewModel> FetchWebhookMessages { get; } = [];
+
+    public string LocalMockQueueModeHint => "Queues for the chat in the form above — one message per chat.";
 
     public WhatsAppFetchBindingViewModel? SelectedFetchBinding
     {
@@ -95,7 +98,7 @@ public partial class MainViewModel
         if (_isHydratingFetchRelay || _suppressRelayToggle)
             return;
 
-        if (value && (IsChatBindingVerified != true || IsWebhookVerified != true))
+        if (value && !CanEnableFetchRelayToggle())
         {
             _ = _dispatcher.InvokeAsync(() =>
             {
@@ -103,7 +106,7 @@ public partial class MainViewModel
                 IsWhatsAppFetchRelayEnabled = false;
                 _suppressRelayToggle = false;
                 WhatsAppFetchRelayStatus =
-                    "Verify chat binding ✓ and webhook URL ✓ before enabling monitoring.";
+                    "Add at least one chat (both ✓ then Add to Chats), then enable monitoring.";
             });
             return;
         }
@@ -174,16 +177,6 @@ public partial class MainViewModel
                 WhatsAppAutoLoopStatus = "Auto queue paused — Fetch-Webhook relay is active.";
             }
 
-            if (enabled &&
-                IsChatBindingVerified == true &&
-                IsWebhookVerified == true &&
-                !string.IsNullOrWhiteSpace(NewFetchGroupName) &&
-                !string.IsNullOrWhiteSpace(NewFetchUrl) &&
-                !IsCurrentChatBindingSaved())
-            {
-                await SaveWebhookBindingCoreAsync(triggerPollIfRelayOn: false).ConfigureAwait(false);
-            }
-
             await _whatsAppFetchRelayService.SetRelayEnabledAsync(enabled).ConfigureAwait(false);
             await _dispatcher.InvokeAsync(RefreshFetchRelayStatusAsync);
         }
@@ -212,10 +205,13 @@ public partial class MainViewModel
                 match = WhatsAppFetchBindings.FirstOrDefault(b =>
                     b.GroupName.Equals(formGroup, StringComparison.OrdinalIgnoreCase));
             }
-            else
+            else if (!string.IsNullOrWhiteSpace(selectedId))
             {
-                match = WhatsAppFetchBindings.FirstOrDefault(b => b.BindingId == selectedId)
-                        ?? WhatsAppFetchBindings.FirstOrDefault();
+                match = WhatsAppFetchBindings.FirstOrDefault(b => b.BindingId == selectedId);
+            }
+            else if (!_preferEmptyChannelForm && WhatsAppFetchBindings.Count > 0)
+            {
+                match = WhatsAppFetchBindings.FirstOrDefault();
             }
 
             _suppressBindingFormSync = true;
@@ -226,6 +222,8 @@ public partial class MainViewModel
                 FetchTestGroupName = formGroup;
             else if (string.IsNullOrWhiteSpace(FetchTestGroupName))
                 FetchTestGroupName = match?.GroupName ?? string.Empty;
+
+            NotifyActivityLogFilterUiChanged();
         });
     }
 
@@ -308,6 +306,62 @@ public partial class MainViewModel
         }
 
         await ReloadFetchMessageLogAsync().ConfigureAwait(false);
+    }
+
+    [RelayCommand]
+    private async Task AddVerifiedChatToChatsAsync()
+    {
+        if (!CanAddVerifiedChatToChats)
+        {
+            await _dispatcher.InvokeAsync(() =>
+                WhatsAppFetchRelayStatus = "Verify chat ✓ and webhook ✓, then click Add to Chats.");
+            return;
+        }
+
+        var saved = await SaveWebhookBindingCoreAsync(triggerPollIfRelayOn: false).ConfigureAwait(false);
+        if (saved is null)
+            return;
+
+        await _dispatcher.InvokeAsync(() =>
+        {
+            ApplySavedChannelVerificationState(saved.GroupName);
+            WhatsAppFetchRelayStatus =
+                $"'{saved.GroupName}' added to Chats — enable Monitoring or add more chats.";
+            RecordMonitorActivity(saved.GroupName, "Config", "Chat added to monitoring list");
+            NotifyAddToChatsUiChanged();
+        });
+    }
+
+    [RelayCommand]
+    private void AddWhatsAppChannel()
+    {
+        _preferEmptyChannelForm = true;
+        ResetChannelFormForNewEntry();
+        WhatsAppFetchRelayStatus =
+            "New chat — verify both ✓, then click Add to Chats.";
+    }
+
+    [RelayCommand]
+    private void SelectWhatsAppChannel(WhatsAppFetchBindingViewModel? channel)
+    {
+        if (channel is null)
+            return;
+
+        _preferEmptyChannelForm = false;
+        _suppressBindingFormSync = true;
+        SelectedFetchBinding = channel;
+        NewFetchGroupName = channel.GroupName;
+        NewFetchUrl = channel.FetchUrl;
+        NewFetchPollIntervalSeconds = channel.PollIntervalSeconds;
+        NewFetchApiKey = string.Empty;
+        FetchTestGroupName = channel.GroupName;
+        _suppressBindingFormSync = false;
+
+        ApplySavedChannelVerificationState(channel.GroupName);
+        NotifyActivityLogFilterUiChanged();
+        WhatsAppFetchRelayStatus = channel.IsEnabled
+            ? $"Editing '{channel.GroupName}' — monitoring active for this chat."
+            : $"Editing '{channel.GroupName}' — chat is paused. Click Resume to poll again.";
     }
 
     [RelayCommand]
@@ -405,6 +459,8 @@ public partial class MainViewModel
                 ShowFetchBindingForm = false;
             });
             await ReloadFetchBindingsAsync().ConfigureAwait(false);
+            _preferEmptyChannelForm = false;
+            NotifyAddToChatsUiChanged();
             if (triggerPollIfRelayOn && IsWhatsAppFetchRelayEnabled)
                 await _whatsAppFetchRelayService.PollBindingNowAsync(entity.BindingId).ConfigureAwait(false);
 
@@ -421,15 +477,8 @@ public partial class MainViewModel
 
     private async Task PersistVerifiedBindingIfReadyAsync()
     {
-        if (IsChatBindingVerified != true || IsWebhookVerified != true)
-            return;
-
-        if (string.IsNullOrWhiteSpace(NewFetchGroupName) || string.IsNullOrWhiteSpace(NewFetchUrl))
-            return;
-
-        var saved = await SaveWebhookBindingCoreAsync(triggerPollIfRelayOn: false).ConfigureAwait(true);
-        if (saved is not null)
-            RecordMonitorActivity(saved.GroupName, "Config", "Binding saved for this chat");
+        // Chats are added only via Add to Chats — not auto-saved on verify.
+        await Task.CompletedTask;
     }
 
     [RelayCommand]

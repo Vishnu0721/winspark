@@ -1,10 +1,10 @@
 {
-  "validatedAtUtc": "2026-07-10T01:47:11.4083238Z",
-  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260710-014710.db",
+  "validatedAtUtc": "2026-07-10T15:37:46.2983220Z",
+  "validationDb": "C:\\Users\\bv793\\AppData\\Local\\Temp\\winspark-validation-20260710-153744.db",
   "schemaVersion": 17,
   "validatorProcess": {
-    "Id": 23436,
-    "MemoryMb": 120
+    "Id": 32016,
+    "MemoryMb": 112
   },
   "notepad_e2e": {
     "1_window_detected": {
@@ -16,11 +16,11 @@
       "pass": true,
       "processes": [
         {
-          "Id": 17952,
+          "Id": 16932,
           "Name": "Notepad"
         },
         {
-          "Id": 17952,
+          "Id": 16932,
           "Name": "Notepad"
         }
       ],
@@ -28,12 +28,12 @@
     },
     "3_context_extracted": {
       "pass": true,
-      "Summary": "Notepad: 1 open document(s). Active: whatsapp-fetch-mock.ps1",
-      "WindowTitle": "whatsapp-fetch-mock.ps1 - Notepad",
+      "Summary": "Notepad: 1 open document(s). Active: Notepad",
+      "WindowTitle": "Notepad",
       "Properties": {
         "openDocumentCount": "1",
-        "activeDocument": "whatsapp-fetch-mock.ps1",
-        "recentDocuments": "whatsapp-fetch-mock.ps1; Notepad; *CSE-A; *winspark-fetch-bindings.json; TESTERS.txt"
+        "activeDocument": "Notepad",
+        "recentDocuments": "Notepad; whatsapp-fetch-mock.ps1; *CSE-A; *winspark-fetch-bindings.json; TESTERS.txt"
       }
     },
     "4_controls_discovered": {
@@ -42,20 +42,15 @@
     },
     "5_events_generated": {
       "pass": true,
-      "count": 6,
+      "count": 1,
       "types": [
-        3,
-        4,
-        2,
-        0,
-        5,
-        1
+        0
       ]
     },
     "6_ai_context_generated": {
       "pass": true,
-      "Summary": "Active: Notepad \u2014 whatsapp-fetch-mock.ps1 - Notepad. 8 windows, 20 recent events.",
-      "windowCount": 8
+      "Summary": "Active: Cursor \u2014 package-winspark.ps1 - winspark - Cursor. 9 windows, 20 recent events.",
+      "windowCount": 9
     },
     "7_recommendation_generated": {
       "pass": true,
@@ -148,7 +143,7 @@
         "pass": true,
         "processes": [
           {
-            "Id": 20628,
+            "Id": 22076,
             "Name": "WhatsApp.Root",
             "PackageName": "5319275A.WhatsAppDesktop_2.2625.101.0_x64__cv1g1gvanyjgm"
           }
@@ -173,29 +168,27 @@
           {
             "Title": "WhatsApp",
             "ProcessName": "msedgewebview2.exe",
-            "ProcessId": 29684
+            "ProcessId": 13248
           },
           {
             "Title": "whatsapp-fetch-mock.ps1 - Notepad",
             "ProcessName": "Notepad.exe",
-            "ProcessId": 17952
+            "ProcessId": 16932
           },
           {
             "Title": "WhatsApp",
             "ProcessName": "WhatsApp.Root.exe",
-            "ProcessId": 20628
+            "ProcessId": 22076
           }
         ]
       },
       "ui_automation": {
         "pass": true,
-        "controlCount": 18,
+        "controlCount": 16,
         "controlTypes": [
           "Pane",
           "WhatsApp",
-          "WhatsApp - Web content",
-          "Label",
-          "Download blocked"
+          "WhatsApp - Web content"
         ],
         "hasConversationList": false,
         "hasChatWindow": true,
@@ -249,13 +242,13 @@
   "ui_automation": {
     "window_discovery": {
       "pass": true,
-      "windowCount": 9,
-      "durationMs": 259.6824
+      "windowCount": 10,
+      "durationMs": 268.2024
     },
     "ui_tree_discovery": {
       "pass": true,
-      "controlCount": 15,
-      "durationMs": 274.2255
+      "controlCount": 46,
+      "durationMs": 460.8107
     },
     "control_types_found": [
       "Window",
@@ -270,24 +263,29 @@
       "Pane",
       "Pane",
       "Pane",
-      "Pane",
-      "Document",
+      "Other",
+      "Button",
+      "Button",
+      "Button",
+      "Other",
+      "Button",
+      "TextBox",
       "Pane"
     ],
     "button_detection": {
       "pass": true
     },
     "text_input_detection": {
-      "pass": true
+      "pass": false
     },
     "read_control_values": {
       "pass": true,
-      "sampleValue": "package-winspark.ps1 - winspark - Cursor"
+      "sampleValue": "Example Domain - Google Chrome"
     },
     "interaction_read": {
       "pass": true,
-      "readValue": "package-winspark.ps1 - winspark - Cursor",
-      "name": "package-winspark.ps1 - winspark - Cursor"
+      "readValue": "Example Domain - Google Chrome",
+      "name": "Example Domain - Google Chrome"
     },
     "write_control_values": {
       "implemented": true,
@@ -299,7 +297,7 @@
   "ai_validation": {
     "desktop_context_engine": {
       "pass": true,
-      "Summary": "Active: File Explorer \u2014 bv793 - File Explorer. 9 windows, 20 recent events.",
+      "Summary": "Active: Chrome \u2014 Example Domain - Google Chrome. 10 windows, 20 recent events.",
       "isMock": false
     },
     "recommendation_engine": {
@@ -337,39 +335,39 @@
   },
   "database_validation_temp_db": {
     "Applications": 35,
-    "Events": 25964,
-    "ApplicationSnapshots": 18057,
-    "AutomationRules": 145,
+    "Events": 25253,
+    "ApplicationSnapshots": 17612,
+    "AutomationRules": 147,
     "Recommendations": 0,
     "AIMemory": 40,
     "DetectedWorkflows": 159,
-    "WorkflowPatterns": 4671,
-    "CommunicationContexts": 9686,
-    "ConversationSummaries": 837,
+    "WorkflowPatterns": 4601,
+    "CommunicationContexts": 9690,
+    "ConversationSummaries": 840,
     "MeetingInsights": 6,
     "ActionItems": 96,
-    "CommunicationRecommendations": 163,
+    "CommunicationRecommendations": 165,
     "AgentRecommendations": 354,
     "ContextSnapshots": 1,
-    "IntentHistory": 136
+    "IntentHistory": 138
   },
   "performance": {
-    "memory_mb": 190,
-    "cpu_total_ms": 80953.125,
-    "window_discovery_ms": 272,
-    "context_generation_ms": 5,
-    "recommendation_generation_ms": 1,
-    "automation_execution_ms": 43,
+    "memory_mb": 191,
+    "cpu_total_ms": 66843.75,
+    "window_discovery_ms": 93,
+    "context_generation_ms": 1,
+    "recommendation_generation_ms": 0,
+    "automation_execution_ms": 3,
     "recent_event_count": 100
   },
   "approval_flow": {
     "rule_created": {
       "pass": true,
-      "ruleId": 146
+      "ruleId": 148
     },
     "rule_persisted": {
       "pass": true,
-      "Name": "Harness approval test 014904"
+      "Name": "Harness approval test 153941"
     },
     "audit_written": {
       "pass": true
@@ -403,7 +401,7 @@
     "scenario3_whatsapp": {
       "installed": true,
       "running": true,
-      "context": "WhatsApp: 1 unread in \u0027WhatsApp\u0027.",
+      "context": "WhatsApp: \u0027WhatsApp\u0027 \u2014 latest: Your personal messages are",
       "approvalFlowCodePath": true
     },
     "scenario4_outlook": {
@@ -413,25 +411,25 @@
     },
     "communication_db_populated": {
       "pass": true,
-      "CommunicationContexts": 9690
+      "CommunicationContexts": 9694
     },
     "notepad_approval_execution": {
       "pass": true,
-      "ruleId": 147
+      "ruleId": 149
     }
   },
   "production_database": {
     "path": "C:\\Users\\bv793\\AppData\\Local\\winSpark\\winspark.db",
     "exists": true,
     "record_counts": {
-      "Events": 25967,
+      "Events": 25261,
       "Applications": 35,
       "Recommendations": 0,
       "AIMemory": 40,
-      "CommunicationContexts": 9690,
+      "CommunicationContexts": 9694,
       "AgentRecommendations": 354
     },
-    "file_size_kb": 247108
+    "file_size_kb": 251452
   },
   "verdict": "completed"
 }

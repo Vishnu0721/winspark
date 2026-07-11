@@ -94,6 +94,23 @@ internal static class WhatsAppKeyboardAutomation
     }
 
     /// <summary>
+    /// Clear sidebar search text so Ctrl+A/Ctrl+V target compose, not the search box.
+    /// Does not close the open chat.
+    /// </summary>
+    private static void ClearSidebarSearchQuery(long windowHandle)
+    {
+        if (!FocusWindow(windowHandle))
+            return;
+
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x46);
+        Thread.Sleep(90);
+        SendChord(WindowActionNativeMethods.VK_CONTROL, 0x41);
+        Thread.Sleep(60);
+        SendVirtualKey(0x2E);
+        Thread.Sleep(90);
+    }
+
+    /// <summary>
     /// Move focus from search box to the open conversation without clicking message bubbles/URLs.
     /// </summary>
     public static void DismissSearchPanel(long windowHandle)
@@ -107,6 +124,7 @@ internal static class WhatsAppKeyboardAutomation
 
     /// <summary>
     /// Fetch-Webhook only: focus compose once, paste, Enter — no overlay dismiss or repeated clicks.
+    /// Clears any existing draft and verifies clipboard before paste so stale clipboard text is not sent.
     /// </summary>
     public static bool TrySendFetchRelayMessage(long windowHandle, string text)
     {
@@ -117,33 +135,31 @@ internal static class WhatsAppKeyboardAutomation
             return false;
 
         WhatsAppKeyboardAutomation.DismissSearchPanel(windowHandle);
-        Thread.Sleep(200);
+        ClearSidebarSearchQuery(windowHandle);
+        Thread.Sleep(120);
         WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 2000);
         WhatsAppKeyboardAutomation.FocusComposeAreaForFetchRelay(windowHandle);
 
         if (!WhatsAppConversationStateHelper.HasVisibleComposeInput(windowHandle))
         {
-            Thread.Sleep(250);
-            WhatsAppLayoutClickHelper.TryClickComposeInputSafe(windowHandle);
             Thread.Sleep(200);
             WhatsAppLayoutClickHelper.TryClickComposeInputSafe(windowHandle);
-            Thread.Sleep(200);
-            WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 1500);
+            Thread.Sleep(180);
+            WhatsAppConversationStateHelper.WaitForVisibleComposeInput(windowHandle, 1200);
         }
 
         if (!WhatsAppForegroundHelper.TryEnsureWhatsAppForegroundSync(windowHandle, 3))
             return false;
 
+        FocusComposeAreaForFetchRelay(windowHandle);
+
         string? originalClipboard = null;
         try
         {
-            if (Clipboard.ContainsText())
-                originalClipboard = Clipboard.GetText();
+            originalClipboard = TryReadClipboardText();
 
-            Clipboard.SetText(text);
-            Thread.Sleep(100);
-            SendChord(WindowActionNativeMethods.VK_CONTROL, 0x56);
-            Thread.Sleep(350);
+            if (!TryPasteOnceForFetchRelay(windowHandle, text))
+                return false;
 
             SendVirtualKey(WindowActionNativeMethods.VK_RETURN);
             Thread.Sleep(600);
@@ -156,19 +172,66 @@ internal static class WhatsAppKeyboardAutomation
             WhatsAppOperationTrace.Instance.SendMethod = "FetchRelayPasteEnter";
             WhatsAppOperationTrace.Instance.SendEvidenceComplete = true;
 
-            try
-            {
-                if (originalClipboard is not null)
-                    Clipboard.SetText(originalClipboard);
-            }
-            catch { /* ignore */ }
-
+            TryRestoreClipboardText(originalClipboard);
             return true;
         }
         catch
         {
+            TryRestoreClipboardText(originalClipboard);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Fetch-relay paste: stage clipboard, focus compose, paste once. No compose read-back —
+    /// Ctrl+A/Ctrl+C after paste steals focus and caused the visible double-paste loop.
+    /// </summary>
+    private static bool TryPasteOnceForFetchRelay(long windowHandle, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        if (!FocusComposeAreaForFetchRelay(windowHandle))
+            return false;
+
+        TryClearComposeDraft(windowHandle);
+        Thread.Sleep(80);
+
+        if (!TryStageClipboardForSend(text))
+            return false;
+
+        SendPastePublic();
+        Thread.Sleep(250);
+        return true;
+    }
+
+    /// <summary>
+    /// Clear compose, stage verified clipboard text, paste, and confirm compose read-back matches.
+    /// Used by non-fetch clipboard inject paths only.
+    /// </summary>
+    internal static bool TryPasteVerifiedTextIntoCompose(long windowHandle, string text, bool fetchRelayFocus = false)
+    {
+        if (fetchRelayFocus)
+            return TryPasteOnceForFetchRelay(windowHandle, text);
+
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var focused = FocusComposeArea(windowHandle);
+        if (!focused)
+            return false;
+
+        TryClearComposeDraft(windowHandle);
+        Thread.Sleep(100);
+
+        if (!TryStageClipboardForSend(text))
+            return false;
+
+        SendPastePublic();
+        Thread.Sleep(300);
+
+        var readBack = ReadComposeViaClipboard(windowHandle);
+        return readBack is not null && WhatsAppSendTextMatcher.DraftMatches(text, readBack);
     }
 
     /// <summary>Focus compose only — no dismiss clicks (Fetch-Webhook).</summary>
@@ -328,6 +391,79 @@ internal static class WhatsAppKeyboardAutomation
 
     /// <summary>Ctrl+C — copy the current selection to the clipboard.</summary>
     internal static void SendCopyPublic() => SendChord(WindowActionNativeMethods.VK_CONTROL, 0x43);
+
+    private static void TryClearComposeDraft(long windowHandle)
+    {
+        _ = windowHandle;
+        SendSelectAll(windowHandle);
+        Thread.Sleep(80);
+        SendVirtualKey(0x2E);
+        Thread.Sleep(80);
+    }
+
+    private static string? TryReadClipboardText()
+    {
+        try
+        {
+            return Clipboard.ContainsText() ? Clipboard.GetText() : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void TryRestoreClipboardText(string? original)
+    {
+        if (original is null)
+            return;
+
+        try
+        {
+            Clipboard.SetText(original);
+        }
+        catch
+        {
+            // ignore — user's clipboard may be locked
+        }
+    }
+
+    private static bool TryStageClipboardForSend(string text, int maxAttempts = 4)
+    {
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            try
+            {
+                Clipboard.Clear();
+                Clipboard.SetText(text);
+                Thread.Sleep(40 + attempt * 35);
+
+                if (!Clipboard.ContainsText())
+                    continue;
+
+                var staged = Clipboard.GetText();
+                if (string.Equals(text, staged, StringComparison.Ordinal) ||
+                    WhatsAppSendTextMatcher.DraftMatches(text, staged))
+                {
+                    return true;
+                }
+            }
+            catch (COMException)
+            {
+                Thread.Sleep(60 + attempt * 40);
+            }
+            catch (ExternalException)
+            {
+                Thread.Sleep(60 + attempt * 40);
+            }
+            catch
+            {
+                // retry
+            }
+        }
+
+        return false;
+    }
 
     private static string GetWindowTitle(long windowHandle)
     {

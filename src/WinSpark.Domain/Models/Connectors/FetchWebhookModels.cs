@@ -105,15 +105,12 @@ public static class FetchWebhookDefaults
         return $"http://localhost:{MockPort}/webhook/{slug}";
     }
 
-    /// <summary>POST here to queue test messages (not the poll URL).</summary>
+    /// <summary>POST here to queue test messages for one chat (not the poll URL).</summary>
     public static string MockInjectUrlForGroup(string groupName)
     {
         var slug = Uri.EscapeDataString(groupName.Trim());
         return $"http://localhost:{MockPort}/api/inject/{slug}";
     }
-
-    /// <summary>POST here to queue messages across all enabled bindings in add order (msg 1 → first group, msg 2 → second, …).</summary>
-    public static string MockSharedInjectUrl => $"http://localhost:{MockPort}/api/inject";
 }
 
 public sealed class WhatsAppFetchApiResult

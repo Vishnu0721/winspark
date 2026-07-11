@@ -602,39 +602,29 @@ public sealed class WhatsAppSendPipelineExecutor
         string? originalClipboard = null;
         try
         {
-            if (Clipboard.ContainsText())
-                originalClipboard = Clipboard.GetText();
+            originalClipboard = TryReadClipboardTextPublic();
         }
         catch { /* ignore */ }
 
         try
         {
-            if (!WhatsAppKeyboardAutomation.FocusComposeArea(windowHandle))
+            var pasted = WhatsAppKeyboardAutomation.TryPasteVerifiedTextIntoCompose(windowHandle, text);
+            if (!pasted)
                 return (false, false, null, "ClipboardKeyboard");
-
-            Clipboard.SetText(text);
-            Thread.Sleep(80);
-            SendChord(VkControl, VkV);
-            Thread.Sleep(120);
 
             WhatsAppOperationTrace.Instance.KeyboardInsertConfirmed = true;
             WhatsAppOperationTrace.Instance.LastInputStrategy = "ClipboardKeyboard";
             WhatsAppOperationTrace.Instance.LastInsertedText = text;
 
-            return (true, false, null, WhatsAppOperationTrace.Instance.LastInputStrategy);
+            return (true, true, text, WhatsAppOperationTrace.Instance.LastInputStrategy);
         }
         finally
         {
-            try
-            {
-                if (originalClipboard is not null)
-                    Clipboard.SetText(originalClipboard);
-            }
-            catch { /* ignore */ }
+            TryRestoreClipboardTextPublic(originalClipboard);
         }
     }
 
-    private static string? ReadClipboardComposeText()
+    private static string? TryReadClipboardTextPublic()
     {
         try
         {
@@ -644,6 +634,18 @@ public sealed class WhatsAppSendPipelineExecutor
         {
             return null;
         }
+    }
+
+    private static void TryRestoreClipboardTextPublic(string? original)
+    {
+        if (original is null)
+            return;
+
+        try
+        {
+            Clipboard.SetText(original);
+        }
+        catch { /* ignore */ }
     }
 
     private async Task<(

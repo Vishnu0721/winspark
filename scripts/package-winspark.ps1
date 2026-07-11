@@ -30,6 +30,8 @@ $StabilityTestFilter = @(
     "FullyQualifiedName~AppObservation",
     "FullyQualifiedName~WindowObservation",
     "FullyQualifiedName~FetchWebhookUrlNormalizer",
+    "FullyQualifiedName~FetchWebhook",
+    "FullyQualifiedName~WhatsAppMonitorActivity",
     "FullyQualifiedName~WinSparkRuntimeRequirements",
     "FullyQualifiedName~ObservationActionRules"
 ) -join "|"
@@ -102,7 +104,10 @@ WORKS THE SAME ON OTHER PCs (portability)
   groups and contacts. On any machine the flow is identical:
 
     Refresh chats -> pick or type YOUR chat name -> Verify binding (x2)
-    -> enable Monitoring -> queue test message
+    -> Add to Chats -> enable Monitoring -> queue test message
+
+  First launch: Chats list is EMPTY until you click Add to Chats.
+  Refresh/Verify alone never adds a chat (same on every PC).
 
   For reliable results on any PC:
     - Open WhatsApp on the "Chats" tab (full list visible, not search)
@@ -176,7 +181,11 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
      - Spaces in names become %20 in the URL
      - Click "Verify binding" -> wait for green check (HTTP 200 OK)
 
-  D. Enable the Monitoring toggle (needs both green checks).
+  C2. Click **Add to Chats** (both checks must be green)
+     - The chat appears in the Chats list at the top
+     - Verifying alone does NOT add a chat — you must click Add to Chats
+
+  D. Enable the Monitoring toggle (needs at least one chat in the list).
 
   E. Queue a test message
      - Expand "Local mock API (testing)"
@@ -184,14 +193,37 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
      - Click "Queue test message"
 
   F. Check Activity log (bottom of panel):
-       [Message] Received ...
-       [Send] Delivered ...   (or "Sent - delivery unconfirmed")
+       Filter: "All chats" | "Selected chat only" | "Verify & send only"
+       Use "Verify & send only" to hide routine poll lines.
+       Look for: MSG (received) -> SEND (Delivered / verified)
 
   G. Repeat steps B-F for:
      - ONE group chat
      - ONE normal contact (1:1 chat)
 
-  Important: use chat names from YOUR WhatsApp account, not someone else's.
+  H. MULTIPLE CHATS (groups + contacts)
+     - Set up chat 1 (steps B-D) — it appears under Chats (name + status)
+     - Click "Add chat" — set up chat 2 with its own webhook URL
+     - Click "Use" on a chat row to load it into the form below
+     - Both chats should show as Enabled (green dot, not Paused)
+     - Turn Monitoring ON — each chat polls its own URL (~3s apart)
+     - Queue a test message per chat (local mock section)
+     - Activity log: try "Verify & send only" to see verify + send lines only
+
+  Each chat = one poll URL = one message queue. Messages go only to that chat.
+
+  I. SAME RESULT ON EVERY PC (reliability checklist)
+     - WhatsApp on Chats tab, window visible (not minimized)
+     - Exact chat name from YOUR sidebar (Refresh or type manually)
+     - Both Verify bindings green before Monitoring ON
+     - Do not switch apps during Verify or Send (10-15 seconds)
+     - One winSpark instance only
+     - If send fails: re-verify chat + webhook, clear WhatsApp search box,
+       then queue again
+
+  Monitoring is OFF at startup (by design) — re-enable after both checks are green.
+
+  Startup does not open WhatsApp automatically — only Verify/Send actions do.
 
 ----------------------------------------------------------------------
 3. OPTIONAL - COMMAND-LINE TEST (after monitoring is enabled)
