@@ -19,6 +19,7 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
     private readonly Mock<IWhatsAppGroupSender> _groupSender = new();
     private readonly Mock<IWhatsAppFetchApiClient> _apiClient = new();
     private readonly List<WhatsAppFetchRelayMessageEntity> _inserted = [];
+    private readonly WhatsAppMonitorActivityService _monitorActivity = new();
     private InMemorySettingsRepository _settings = new();
 
     public FetchWebhookRelayServiceTests()
@@ -119,6 +120,253 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
         Assert.Equal(1, attempts);
         var msg = (await _repository.GetRecentMessagesAsync()).First();
         Assert.Equal(WhatsAppFetchRelayMessageState.Sent, msg.State);
+    }
+
+    [Fact]
+    public async Task SendSkipped_WhenMessageAlreadySending_RecordsActivity()
+    {
+        var sendAttempts = 0;
+        _groupSender
+            .Setup(s => s.SendToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                sendAttempts++;
+                return WhatsAppGroupSendResult.Succeeded("sent-verified", true, true);
+            });
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("SendingSkipGroup");
+        const string messageText = "stuck sending";
+        var hash = WhatsAppFetchRelayRepository.ComputeContentHash(messageText);
+        var stuck = new WhatsAppFetchRelayMessageEntity
+        {
+            BindingId = binding.BindingId,
+            ExternalId = "ext-sending",
+            MessageText = messageText,
+            ContentHash = hash,
+            State = WhatsAppFetchRelayMessageState.Sending,
+            AttemptCount = 1,
+            FetchUtc = DateTime.UtcNow
+        };
+        await _repository.InsertMessageAsync(stuck);
+
+        _apiClient.Setup(a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppFetchApiResult.WithMessage(messageText, "ext-sending", "plain-text"));
+
+        await EnableRelayAsync(service);
+        await service.PollBindingAsync(binding.BindingId);
+
+        Assert.Equal(0, sendAttempts);
+        var activity = _monitorActivity.GetRecent("SendingSkipGroup");
+        Assert.Contains(activity, e =>
+            e.Category == "Send" &&
+            e.Message.Contains("Skipped", StringComparison.OrdinalIgnoreCase) &&
+            e.Message.Contains("Sending", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task StaleSending_IsRevivedAndRetried()
+    {
+        var sendAttempts = 0;
+        _groupSender
+            .Setup(s => s.SendToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                sendAttempts++;
+                return WhatsAppGroupSendResult.Succeeded("sent-verified", true, true);
+            });
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("StaleSendingGroup");
+        const string messageText = "recover me";
+        var hash = WhatsAppFetchRelayRepository.ComputeContentHash(messageText);
+        var stale = new WhatsAppFetchRelayMessageEntity
+        {
+            BindingId = binding.BindingId,
+            ExternalId = "ext-stale",
+            MessageText = messageText,
+            ContentHash = hash,
+            State = WhatsAppFetchRelayMessageState.Sending,
+            AttemptCount = 1,
+            FetchUtc = DateTime.UtcNow.AddMinutes(-5),
+            NextRetryUtc = DateTime.UtcNow.AddSeconds(-1)
+        };
+        await _repository.InsertMessageAsync(stale);
+
+        _apiClient.Setup(a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppFetchApiResult.WithMessage(messageText, "ext-stale", "plain-text"));
+
+        await EnableRelayAsync(service);
+        await service.PollBindingAsync(binding.BindingId);
+
+        Assert.Equal(1, sendAttempts);
+        var msg = (await _repository.GetRecentMessagesAsync()).First();
+        Assert.Equal(WhatsAppFetchRelayMessageState.Sent, msg.State);
+        var activity = _monitorActivity.GetRecent("StaleSendingGroup");
+        var monitorActivity = _monitorActivity.GetRecent();
+        Assert.True(
+            activity.Any(e => e.Message.Contains("Resuming stale send", StringComparison.OrdinalIgnoreCase)) ||
+            monitorActivity.Any(e => e.Message.Contains("Queue recovery", StringComparison.OrdinalIgnoreCase)),
+            "Expected poll-path stale resume or Phase 4 queue recovery before send");
+    }
+
+    [Fact]
+    public async Task StartupRecovery_RevivesStaleSendingWithoutSending()
+    {
+        var sendAttempts = 0;
+        _groupSender
+            .Setup(s => s.SendToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => sendAttempts++)
+            .ReturnsAsync(WhatsAppGroupSendResult.Succeeded("sent-verified", true, true));
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("StartupRecoveryGroup");
+        await _repository.UpdateBindingStatusAsync(binding.BindingId, "sending", null, null, "mid-send");
+
+        const string messageText = "stuck at startup";
+        await _repository.InsertMessageAsync(new WhatsAppFetchRelayMessageEntity
+        {
+            BindingId = binding.BindingId,
+            ExternalId = "ext-startup-stale",
+            MessageText = messageText,
+            ContentHash = WhatsAppFetchRelayRepository.ComputeContentHash(messageText),
+            State = WhatsAppFetchRelayMessageState.Sending,
+            AttemptCount = 1,
+            FetchUtc = DateTime.UtcNow.AddMinutes(-5),
+            NextRetryUtc = DateTime.UtcNow.AddSeconds(-1)
+        });
+
+        await service.EnsureRelayInactiveAtStartupAsync();
+
+        Assert.Equal(0, sendAttempts);
+        var msg = (await _repository.GetRecentMessagesAsync()).First();
+        Assert.Equal(WhatsAppFetchRelayMessageState.Retrying, msg.State);
+        Assert.Equal("Recovered from stale Sending", msg.LastError);
+        Assert.NotNull(msg.NextRetryUtc);
+
+        var updatedBinding = await _repository.GetBindingAsync(binding.BindingId);
+        Assert.Equal("blank", updatedBinding!.LastFetchState);
+
+        var activity = _monitorActivity.GetRecent();
+        Assert.Contains(activity, e =>
+            e.Category == "Monitor" &&
+            e.Message.Contains("Queue recovery", StringComparison.OrdinalIgnoreCase) &&
+            e.Message.Contains("revived", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task MonitorOn_AfterQueueRecovery_DeliversRevivedMessageWithoutNewFetch()
+    {
+        var sendAttempts = 0;
+        _groupSender
+            .Setup(s => s.SendToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                sendAttempts++;
+                return WhatsAppGroupSendResult.Succeeded("sent-verified", true, true);
+            });
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("RecoveryDeliverGroup");
+        const string messageText = "deliver after recovery";
+        await _repository.InsertMessageAsync(new WhatsAppFetchRelayMessageEntity
+        {
+            BindingId = binding.BindingId,
+            ExternalId = "ext-recovery-deliver",
+            MessageText = messageText,
+            ContentHash = WhatsAppFetchRelayRepository.ComputeContentHash(messageText),
+            State = WhatsAppFetchRelayMessageState.Sending,
+            AttemptCount = 1,
+            FetchUtc = DateTime.UtcNow.AddMinutes(-5),
+            NextRetryUtc = DateTime.UtcNow.AddSeconds(-1)
+        });
+
+        // No API message — delivery must come from recovered Retrying via ProcessRetries.
+        _apiClient.Setup(a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppFetchApiResult.Blank());
+
+        await service.SetRelayEnabledAsync(true, pollBindingsOnEnable: false);
+
+        Assert.Equal(1, sendAttempts);
+        var msg = (await _repository.GetRecentMessagesAsync()).First();
+        Assert.Equal(WhatsAppFetchRelayMessageState.Sent, msg.State);
+    }
+
+    [Fact]
+    public async Task StartupRecovery_DoesNotReviveActiveSending()
+    {
+        var service = CreateService();
+        var binding = await SeedBindingAsync("ActiveSendingGroup");
+        const string messageText = "still in flight";
+        await _repository.InsertMessageAsync(new WhatsAppFetchRelayMessageEntity
+        {
+            BindingId = binding.BindingId,
+            ExternalId = "ext-active",
+            MessageText = messageText,
+            ContentHash = WhatsAppFetchRelayRepository.ComputeContentHash(messageText),
+            State = WhatsAppFetchRelayMessageState.Sending,
+            AttemptCount = 1,
+            FetchUtc = DateTime.UtcNow,
+            NextRetryUtc = DateTime.UtcNow.AddSeconds(60)
+        });
+
+        await service.EnsureRelayInactiveAtStartupAsync();
+
+        var msg = (await _repository.GetRecentMessagesAsync()).First();
+        Assert.Equal(WhatsAppFetchRelayMessageState.Sending, msg.State);
+
+        var activity = _monitorActivity.GetRecent();
+        Assert.DoesNotContain(activity, e =>
+            e.Message.Contains("Queue recovery", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task MonitorOn_ResetsSendSessionsAfterRecovery()
+    {
+        var service = CreateService();
+        await SeedBindingAsync("SessionResetGroup");
+        await service.SetRelayEnabledAsync(true, pollBindingsOnEnable: false);
+
+        _groupSender.Verify(s => s.ResetRelaySendTarget(), Times.AtLeastOnce);
+        _groupSender.Verify(s => s.ResetGroupSendSession("SessionResetGroup"), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task DuplicateExternalIdAfterSent_RecordsSkipActivity()
+    {
+        var sendAttempts = 0;
+        _groupSender
+            .Setup(s => s.SendToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => sendAttempts++)
+            .ReturnsAsync(WhatsAppGroupSendResult.Succeeded("sent-verified", true, true));
+
+        var service = CreateService();
+        var binding = await SeedBindingAsync("DuplicateGroup");
+        const string messageText = "already delivered";
+        var hash = WhatsAppFetchRelayRepository.ComputeContentHash(messageText);
+        await _repository.InsertMessageAsync(new WhatsAppFetchRelayMessageEntity
+        {
+            BindingId = binding.BindingId,
+            ExternalId = "ext-dup",
+            MessageText = messageText,
+            ContentHash = hash,
+            State = WhatsAppFetchRelayMessageState.Sent,
+            AttemptCount = 1,
+            FetchUtc = DateTime.UtcNow,
+            SentUtc = DateTime.UtcNow
+        });
+
+        _apiClient.Setup(a => a.FetchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WhatsAppFetchApiResult.WithMessage(messageText, "ext-dup", "plain-text"));
+
+        await EnableRelayAsync(service);
+        await service.PollBindingAsync(binding.BindingId);
+
+        Assert.Equal(0, sendAttempts);
+        var activity = _monitorActivity.GetRecent("DuplicateGroup");
+        Assert.Contains(activity, e =>
+            e.Category == "Message" &&
+            e.Message.Contains("Skipped duplicate", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -430,6 +678,12 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
             .Returns((WhatsAppFetchRelayMessageEntity m, CancellationToken ct) => _repository.UpdateMessageAsync(m, ct));
         repoMock.Setup(r => r.GetRetryableMessagesAsync(It.IsAny<CancellationToken>()))
             .Returns((CancellationToken ct) => _repository.GetRetryableMessagesAsync(ct));
+        repoMock.Setup(r => r.GetStaleSendingMessagesAsync(It.IsAny<CancellationToken>()))
+            .Returns((CancellationToken ct) => _repository.GetStaleSendingMessagesAsync(ct));
+        repoMock.Setup(r => r.GetSendingMessagesAsync(It.IsAny<CancellationToken>()))
+            .Returns((CancellationToken ct) => _repository.GetSendingMessagesAsync(ct));
+        repoMock.Setup(r => r.GetOrphanedPendingMessagesAsync(It.IsAny<CancellationToken>()))
+            .Returns((CancellationToken ct) => _repository.GetOrphanedPendingMessagesAsync(ct));
         repoMock.Setup(r => r.FindMessageAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns((string bid, string? ext, string hash, CancellationToken ct) => _repository.FindMessageAsync(bid, ext, hash, ct));
         repoMock.Setup(r => r.GetMessageByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -463,7 +717,7 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
             _groupSender.Object,
             mockServer,
             scheduler,
-            new WhatsAppMonitorActivityService(),
+            _monitorActivity,
             NullLogger<WhatsAppFetchRelayService>.Instance);
     }
 

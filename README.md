@@ -47,6 +47,7 @@ Share `dist\winSpark-test-win-x64.zip`. Testers unzip and run `winSpark.exe`. Fu
 |------|-----|
 | **One instance only** | Enforced at startup — prevents port 5001 conflicts and focus chaos |
 | **Windows 10 19041+ / Win 11** | Matches the app target; older Windows is blocked at startup |
+| **Prefer WhatsApp Light theme** | Most reliable OCR on every PC; Dark is improved but Light is safest for demos |
 | **Official zip only** | Share `dist\winSpark-test-win-x64.zip` — same Release bits for every tester |
 | **Your chat names** | WhatsApp lists differ per account — type/pick names from *their* sidebar |
 | **Monitoring off at startup** | Re-enable after chat ✓ and webhook ✓; avoids surprise WhatsApp focus |

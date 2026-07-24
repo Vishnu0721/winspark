@@ -1,3 +1,4 @@
+using WinSpark.Domain.Entities;
 using WinSpark.Domain.Models.Connectors;
 
 namespace WinSpark.Domain.Utilities;
@@ -32,6 +33,29 @@ public static class WhatsAppFetchSendOutcomeRules
         enterDelivered &&
         targetHeaderConfirmedBeforePaste &&
         !explicitWrongChatOnScreen;
+
+    /// <summary>
+    /// True when a message has been stuck in Sending longer than a single automation run.
+    /// Uses NextRetryUtc as the stale deadline when set; otherwise falls back to FetchUtc.
+    /// </summary>
+    public static bool IsStaleSending(
+        WhatsAppFetchRelayMessageState state,
+        DateTime? nextRetryUtc,
+        DateTime fetchUtc,
+        DateTime utcNow,
+        int staleSeconds = FetchWebhookDefaults.SendingStaleSeconds)
+    {
+        if (state != WhatsAppFetchRelayMessageState.Sending)
+            return false;
+
+        if (staleSeconds <= 0)
+            return false;
+
+        if (nextRetryUtc.HasValue)
+            return nextRetryUtc.Value <= utcNow;
+
+        return fetchUtc.AddSeconds(staleSeconds) <= utcNow;
+    }
 
     /// <summary>Session fast-path must not send when the live header no longer matches the target.</summary>
     public static bool ShouldFallBackToFullNavigation(bool headerConfirmedBeforePaste) =>

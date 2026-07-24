@@ -604,4 +604,11 @@ internal static class WhatsAppChatOpenFailureMessages
 
     public static string ComposeNotReadyForSend(string chatName) =>
         SearchFoundButThreadNotOpen(chatName);
+
+    /// <summary>
+    /// ConfirmOpen saw compose ready but right-pane header OCR stayed empty (common on Dark theme).
+    /// </summary>
+    public static string HeaderOcrUnreadable(string chatName) =>
+        $"Could not confirm '{chatName}' on screen — conversation header OCR stayed empty " +
+        "(common on WhatsApp Dark theme). Switch WhatsApp to Light theme, or keep the chat open and retry.";
 }

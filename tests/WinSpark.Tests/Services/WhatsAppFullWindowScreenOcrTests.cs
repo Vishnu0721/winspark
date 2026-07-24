@@ -243,26 +243,11 @@ public sealed class WhatsAppFullWindowScreenOcrTests
         Assert.False(WhatsAppFullWindowScreenOcr.LiveConversationReadyForPaste(snap, "Varshith CSE-C", composeReady: true));
     }
 
+    /// <summary>
+    /// Phase 2: sidebar-only name must not authorize paste when a different chat header is open.
+    /// </summary>
     [Fact]
-    public void ConfirmsActiveConversationHeader_RejectsSidebarNameWhenDifferentHeaderOpen()
-    {
-        var snap = Snapshot(
-            """
-            Chats
-            Infosys
-            Pravallika
-            Type a message
-            """,
-            Line("Infosys", 80, 140, 120, 22),
-            Line("Pravallika", 520, 36, 140, 24),
-            Line("Type a message", 520, 740, 180, 22));
-
-        Assert.False(WhatsAppFullWindowScreenOcr.ConfirmsActiveConversationHeader(snap, "Infosys", composeReady: true));
-        Assert.True(WhatsAppFullWindowScreenOcr.ShowsActiveDifferentChat(snap, "Infosys"));
-    }
-
-    [Fact]
-    public void ConfirmsActiveConversationHeader_AcceptsMatchingRightPaneHeader()
+    public void DiagnoseLiveConversationReadyForPaste_FlagsSidebarOnlyFalsePositive()
     {
         var snap = Snapshot(
             """
@@ -271,30 +256,41 @@ public sealed class WhatsAppFullWindowScreenOcrTests
             Infosys
             Type a message
             """,
-            Line("Pravallika", 80, 140, 120, 22),
+            Line("Pravallika", 80, 140, 160, 22),
             Line("Infosys", 520, 36, 120, 24),
             Line("Type a message", 520, 740, 180, 22));
 
-        Assert.True(WhatsAppFullWindowScreenOcr.ConfirmsActiveConversationHeader(snap, "Infosys", composeReady: true));
-        Assert.False(WhatsAppFullWindowScreenOcr.ShowsActiveDifferentChat(snap, "Infosys"));
+        var diagnostic = WhatsAppFullWindowScreenOcr.DiagnoseLiveConversationReadyForPaste(
+            snap, "Pravallika", composeReady: true);
+
+        Assert.Contains("NameAppearsInSnapshot(sidebarOnly)", diagnostic.ConfirmReasons);
+        Assert.DoesNotContain("RightPaneHeaderMatches", diagnostic.ConfirmReasons);
+        Assert.Equal("Infosys", diagnostic.RightPaneHeaderLine);
+        Assert.True(diagnostic.NameAnywhereInSnapshot);
+        Assert.False(diagnostic.RightPaneHeaderMatches);
+        Assert.True(diagnostic.ClearlyDifferent);
+        Assert.False(diagnostic.ReadyForPaste);
+        Assert.Contains("SidebarOnlyNameMatch", diagnostic.BlockReasons);
+        Assert.Contains("ShowsClearlyDifferentChat", diagnostic.BlockReasons);
     }
 
     [Fact]
-    public void LiveConversationReadyForStrictHeaderPaste_RejectsOldChatWhenTargetVisibleInSidebar()
+    public void LiveConversationReadyForPaste_Phase2Target_RejectsSidebarOnlyNameWithDifferentHeader()
     {
         var snap = Snapshot(
             """
             Chats
-            Infosys
             Pravallika
+            Infosys
             Type a message
             """,
-            Line("Infosys", 80, 140, 120, 22),
-            Line("Pravallika", 520, 36, 140, 24),
+            Line("Pravallika", 80, 140, 160, 22),
+            Line("Infosys", 520, 36, 120, 24),
             Line("Type a message", 520, 740, 180, 22));
 
-        Assert.False(WhatsAppFullWindowScreenOcr.LiveConversationReadyForStrictHeaderPaste(snap, "Infosys", composeReady: true));
-        Assert.True(WhatsAppFullWindowScreenOcr.LiveConversationReadyForStrictHeaderPaste(snap, "Pravallika", composeReady: true));
+        Assert.False(WhatsAppFullWindowScreenOcr.LiveConversationReadyForPaste(snap, "Pravallika", composeReady: true));
+        Assert.True(WhatsAppFullWindowScreenOcr.ShowsClearlyDifferentChat(snap, "Pravallika"));
+        Assert.False(WhatsAppFullWindowScreenOcr.ConfirmsTargetForPaste(snap, "Pravallika", composeReady: true));
     }
 
     private static WhatsAppFullWindowScreenOcr.Snapshot Snapshot(string text, params RecognizedTextLine[] lines) =>

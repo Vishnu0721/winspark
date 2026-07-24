@@ -59,58 +59,11 @@
         <!-- Main Content -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="2*"/>
-                <ColumnDefinition Width="8*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Left Panel: Active Windows -->
-            <Border Grid.Column="0"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="0,0,1,0"
-                    Background="{DynamicResource SidebarBrush}">
-                <DockPanel Margin="12">
-                    <TextBlock DockPanel.Dock="Top"
-                               Text="Active Windows"
-                               Style="{StaticResource PanelHeaderStyle}"/>
-                    <TextBlock DockPanel.Dock="Top"
-                               Text="{Binding ActiveWindows.Count, StringFormat={}{0} windows}"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               FontSize="12"
-                               Margin="0,0,0,8"/>
-                    <ListBox ItemsSource="{Binding ActiveWindows}"
-                             SelectedItem="{Binding SelectedWindow, Mode=TwoWay}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Image Source="{Binding Icon}"
-                                           Width="24" Height="24"
-                                           Margin="0,0,10,0"
-                                           RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding DisplayLabel}"
-                                               FontWeight="SemiBold"
-                                               FontSize="13"
-                                               VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis"/>
-                                    <Ellipse Grid.Column="2"
-                                             Width="8" Height="8"
-                                             Fill="{DynamicResource PrimaryBrush}"
-                                             VerticalAlignment="Center"
-                                             Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}"/>
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </DockPanel>
-            </Border>
-
-            <!-- Right Panel: unified observation or advanced tabs -->
+            <!-- Right Panel: unified observation or advanced tabs (full width; left rail overlays) -->
             <Grid Grid.Column="1">
                 <local:AppObservationPanel DataContext="{Binding}"
                                            Visibility="{Binding ShowObservationPanel, Converter={StaticResource BoolToVisibility}}"/>
@@ -1723,6 +1676,79 @@
             </TabControl>
                 </DockPanel>
             </Grid>
+
+            <!-- Left Active Windows rail: collapsed thin strip; hover expands overlay (UI-only). -->
+            <Border x:Name="ActiveWindowsRail"
+                    Grid.Column="0"
+                    Grid.ColumnSpan="2"
+                    HorizontalAlignment="Left"
+                    Width="14"
+                    Panel.ZIndex="40"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="0,0,1,0"
+                    Background="{DynamicResource SidebarBrush}"
+                    ClipToBounds="True"
+                    MouseEnter="ActiveWindowsRail_OnMouseEnter"
+                    MouseLeave="ActiveWindowsRail_OnMouseLeave">
+                <Grid>
+                    <!-- Collapsed edge cue -->
+                    <Border x:Name="ActiveWindowsCollapsedCue"
+                            Width="14"
+                            HorizontalAlignment="Left"
+                            Background="{DynamicResource SidebarBrush}">
+                        <TextBlock Text="›"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+
+                    <DockPanel x:Name="ActiveWindowsPanelContent"
+                               Margin="12"
+                               Opacity="0"
+                               IsHitTestVisible="False">
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="Active Windows"
+                                   Style="{StaticResource PanelHeaderStyle}"/>
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="{Binding ActiveWindows.Count, StringFormat={}{0} windows}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   FontSize="12"
+                                   Margin="0,0,0,8"/>
+                        <ListBox ItemsSource="{Binding ActiveWindows}"
+                                 SelectedItem="{Binding SelectedWindow, Mode=TwoWay}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Image Source="{Binding Icon}"
+                                               Width="24" Height="24"
+                                               Margin="0,0,10,0"
+                                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding DisplayLabel}"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="13"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <Ellipse Grid.Column="2"
+                                                 Width="8" Height="8"
+                                                 Fill="{DynamicResource PrimaryBrush}"
+                                                 VerticalAlignment="Center"
+                                                 Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Grid>
+            </Border>
         </Grid>
 
         <!-- Status Bar -->

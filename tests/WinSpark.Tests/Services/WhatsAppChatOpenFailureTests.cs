@@ -22,4 +22,14 @@ public sealed class WhatsAppChatOpenFailureTests
         Assert.Contains("Refresh chats", message);
         Assert.Contains("Test Group", message);
     }
+
+    [Fact]
+    public void HeaderOcrUnreadable_mentions_dark_theme()
+    {
+        var message = WhatsAppChatOpenFailureMessages.HeaderOcrUnreadable("Pravallika");
+
+        Assert.Contains("Pravallika", message);
+        Assert.Contains("header OCR", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Dark theme", message, StringComparison.OrdinalIgnoreCase);
+    }
 }

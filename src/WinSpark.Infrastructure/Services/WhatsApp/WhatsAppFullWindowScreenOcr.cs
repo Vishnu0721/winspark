@@ -14,6 +14,48 @@ internal static class WhatsAppFullWindowScreenOcr
 {
     internal sealed record Snapshot(OcrExtractionResult Ocr, int Width, int Height);
 
+    /// <summary>Read-only breakdown of paste-readiness matchers — diagnostics only, no send side effects.</summary>
+    internal sealed record PasteReadinessDiagnostic(
+        bool ReadyForPaste,
+        bool ClearlyDifferent,
+        bool ConfirmsTarget,
+        bool LooksLikeChatListOnly,
+        bool ComposeReady,
+        string RightPaneHeaderLine,
+        bool NameAnywhereInSnapshot,
+        bool RightPaneHeaderMatches,
+        bool ActiveSearchResultMatches,
+        bool SearchTypedNameVisible,
+        IReadOnlyList<string> ConfirmReasons,
+        IReadOnlyList<string> BlockReasons)
+    {
+        public string Summary =>
+            $"ready={ReadyForPaste}, header='{RightPaneHeaderLine}', confirms=[{string.Join(',', ConfirmReasons)}], " +
+            $"blocks=[{string.Join(',', BlockReasons)}], clearlyDifferent={ClearlyDifferent}, " +
+            $"nameAnywhere={NameAnywhereInSnapshot}, rightHeader={RightPaneHeaderMatches}";
+    }
+
+    /// <summary>
+    /// ConfirmOpen fail-fast: consecutive compose-ready attempts with empty right-pane header.
+    /// Does not authorize paste and does not change match thresholds.
+    /// </summary>
+    public const int ConfirmOpenHeaderBlindFailFastAttempts = 3;
+
+    /// <summary>
+    /// True when compose looks ready but right-pane header OCR is empty — typical Dark-theme blind spot.
+    /// Not used for paste authorization.
+    /// </summary>
+    public static bool IsHeaderOcrBlindForConfirm(PasteReadinessDiagnostic d) =>
+        d.ComposeReady &&
+        !d.ReadyForPaste &&
+        !d.ConfirmsTarget &&
+        !d.ClearlyDifferent &&
+        !d.LooksLikeChatListOnly &&
+        string.IsNullOrWhiteSpace(d.RightPaneHeaderLine);
+
+    public static bool ShouldFailFastOnHeaderOcrBlind(int consecutiveBlindAttempts) =>
+        consecutiveBlindAttempts >= ConfirmOpenHeaderBlindFailFastAttempts;
+
     public static async Task<Snapshot?> CaptureAsync(
         IWindowVisualCaptureService capture,
         IOcrService ocr,
@@ -88,6 +130,59 @@ internal static class WhatsAppFullWindowScreenOcr
             SearchTypedNameVisible(snap, chatName))
         {
             return true;
+        }
+
+        if (!WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(text))
+        {
+            var headerLine = ReadRightPaneHeaderLine(snap);
+            if (NamesFuzzyMatch(chatName, headerLine))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Send-only confirmation: right-pane header evidence required — never sidebar-only
+    /// <see cref="NameAppearsInSnapshot"/> or left search row alone.
+    /// Verify/search paths continue to use <see cref="ConfirmsTargetConversation"/>.
+    /// </summary>
+    public static bool ConfirmsTargetForPaste(Snapshot snap, string chatName) =>
+        ConfirmsTargetForPaste(snap, chatName, composeReady: null);
+
+    /// <param name="composeReady">When true, accept search-typed name during search→open transition.</param>
+    public static bool ConfirmsTargetForPaste(Snapshot snap, string chatName, bool? composeReady)
+    {
+        var text = snap.Ocr.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var ocrCompose = WhatsAppOcrQualityHelper.HasComposePlaceholder(text);
+        var ready = composeReady ?? ocrCompose;
+
+        if (!ready)
+        {
+            if (!WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(text))
+            {
+                var headerLine = ReadRightPaneHeaderLine(snap);
+                if (NamesFuzzyMatch(chatName, headerLine))
+                    return true;
+            }
+
+            return false;
+        }
+
+        if (WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(text) && !ocrCompose)
+            return false;
+
+        if (RightPaneHeaderMatches(snap, chatName))
+            return true;
+
+        if (SearchTypedNameVisible(snap, chatName))
+        {
+            var headerLine = ReadRightPaneHeaderLine(snap);
+            if (string.IsNullOrWhiteSpace(headerLine) || NamesFuzzyMatch(chatName, headerLine))
+                return true;
         }
 
         if (!WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(text))
@@ -210,59 +305,6 @@ internal static class WhatsAppFullWindowScreenOcr
     }
 
     /// <summary>
-    /// Send guard: right-pane active header only — never treat sidebar/search list names as target open.
-    /// </summary>
-    public static bool ConfirmsActiveConversationHeader(Snapshot snap, string chatName, bool? composeReady = null)
-    {
-        if (string.IsNullOrWhiteSpace(chatName))
-            return false;
-
-        if (RightPaneHeaderMatches(snap, chatName))
-            return true;
-
-        var headerLine = ReadRightPaneHeaderLine(snap);
-        if (string.IsNullOrWhiteSpace(headerLine))
-            return false;
-
-        return NamesFuzzyMatch(chatName, headerLine);
-    }
-
-    /// <summary>
-    /// True when the right-pane header shows a clearly different chat (ignores sidebar/search names).
-    /// </summary>
-    public static bool ShowsActiveDifferentChat(Snapshot snap, string expectedChatName)
-    {
-        var headerLine = ReadRightPaneHeaderLine(snap);
-        if (string.IsNullOrWhiteSpace(headerLine))
-            return false;
-        if (!WhatsAppChatNameRules.IsLikelyChatName(headerLine))
-            return false;
-        if (NamesFuzzyMatch(expectedChatName, headerLine))
-            return false;
-
-        return !WhatsAppChatNameRules.OcrLikelyMatches(expectedChatName, headerLine) &&
-               VisualChatDetector.ChatNameMatchConfidence(headerLine, expectedChatName)
-               < WhatsAppConversationGate.DifferentChatMaxConfidence;
-    }
-
-    /// <summary>
-    /// OCR-only send guard using active header only (no sidebar name bleed).
-    /// </summary>
-    public static bool LiveConversationReadyForStrictHeaderPaste(Snapshot snap, string chatName, bool composeReady)
-    {
-        if (ShowsActiveDifferentChat(snap, chatName))
-            return false;
-
-        if (LooksLikeChatListWithoutConversation(snap))
-            return false;
-
-        if (ConfirmsActiveConversationHeader(snap, chatName, composeReady))
-            return true;
-
-        return composeReady && ConfirmsActiveConversationHeader(snap, chatName, composeReady);
-    }
-
-    /// <summary>
     /// OCR-only send guard: paste only when the target conversation is visibly open right now.
     /// Session flags from verify are intentionally ignored — user may have closed the chat.
     /// </summary>
@@ -271,13 +313,105 @@ internal static class WhatsAppFullWindowScreenOcr
         if (ShowsClearlyDifferentChat(snap, chatName))
             return false;
 
-        if (ConfirmsTargetConversation(snap, chatName))
+        if (ConfirmsTargetForPaste(snap, chatName))
             return true;
 
         if (LooksLikeChatListWithoutConversation(snap))
             return false;
 
-        return composeReady && ConfirmsTargetConversation(snap, chatName, composeReady);
+        return composeReady && ConfirmsTargetForPaste(snap, chatName, composeReady);
+    }
+
+    /// <summary>
+    /// Explains which OCR matchers fired for paste readiness — mirrors <see cref="LiveConversationReadyForPaste"/>
+    /// without changing send behavior.
+    /// </summary>
+    public static PasteReadinessDiagnostic DiagnoseLiveConversationReadyForPaste(
+        Snapshot snap,
+        string chatName,
+        bool composeReady)
+    {
+        var confirmReasons = CollectPasteConfirmReasons(snap, chatName, composeReady);
+        var clearlyDifferent = ShowsClearlyDifferentChat(snap, chatName);
+        var confirmsTarget = ConfirmsTargetForPaste(snap, chatName, composeReady);
+        var chatListOnly = LooksLikeChatListWithoutConversation(snap);
+        var ready = LiveConversationReadyForPaste(snap, chatName, composeReady);
+
+        var blockReasons = new List<string>();
+        if (clearlyDifferent)
+            blockReasons.Add("ShowsClearlyDifferentChat");
+        if (chatListOnly)
+            blockReasons.Add("LooksLikeChatListWithoutConversation");
+        if (!confirmsTarget && !composeReady)
+            blockReasons.Add("NoTargetConfirmationAndComposeNotReady");
+        if (NameAppearsInSnapshot(snap, chatName) && !confirmsTarget)
+            blockReasons.Add("SidebarOnlyNameMatch");
+
+        return new PasteReadinessDiagnostic(
+            ready,
+            clearlyDifferent,
+            confirmsTarget,
+            chatListOnly,
+            composeReady,
+            ReadRightPaneHeaderLine(snap),
+            NameAppearsInSnapshot(snap, chatName),
+            RightPaneHeaderMatches(snap, chatName),
+            ActiveSearchResultMatches(snap, chatName),
+            SearchTypedNameVisible(snap, chatName),
+            confirmReasons,
+            blockReasons);
+    }
+
+    private static List<string> CollectPasteConfirmReasons(Snapshot snap, string chatName, bool composeReady)
+    {
+        var reasons = new List<string>();
+        var text = snap.Ocr.Text ?? string.Empty;
+        var ocrCompose = WhatsAppOcrQualityHelper.HasComposePlaceholder(text);
+        var ready = composeReady || ocrCompose;
+
+        if (RightPaneHeaderMatches(snap, chatName))
+            reasons.Add("RightPaneHeaderMatches");
+
+        if (SearchTypedNameVisible(snap, chatName))
+        {
+            var headerLine = ReadRightPaneHeaderLine(snap);
+            if (string.IsNullOrWhiteSpace(headerLine) || NamesFuzzyMatch(chatName, headerLine))
+                reasons.Add("SearchTypedNameVisible");
+        }
+
+        if (!ready &&
+            !WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(text))
+        {
+            var headerLine = ReadRightPaneHeaderLine(snap);
+            if (NamesFuzzyMatch(chatName, headerLine))
+                reasons.Add("GarbledHeaderFuzzyMatch");
+        }
+
+        if (ready &&
+            !WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(text))
+        {
+            var headerLine = ReadRightPaneHeaderLine(snap);
+            if (!reasons.Contains("RightPaneHeaderMatches") && NamesFuzzyMatch(chatName, headerLine))
+                reasons.Add("HeaderLineFuzzyMatch");
+        }
+
+        // Informational only — these do not authorize paste under ConfirmsTargetForPaste.
+        if (NameAppearsInSnapshot(snap, chatName) &&
+            !reasons.Contains("RightPaneHeaderMatches") &&
+            !reasons.Contains("HeaderLineFuzzyMatch") &&
+            !reasons.Contains("GarbledHeaderFuzzyMatch"))
+        {
+            reasons.Add("NameAppearsInSnapshot(sidebarOnly)");
+        }
+
+        if (ActiveSearchResultMatches(snap, chatName) &&
+            !reasons.Contains("RightPaneHeaderMatches") &&
+            !reasons.Contains("SearchTypedNameVisible"))
+        {
+            reasons.Add("ActiveSearchResultMatches(searchOnly)");
+        }
+
+        return reasons;
     }
 
     /// <summary>True when any conversation is open (compose ready, not the empty welcome panel).</summary>
@@ -324,7 +458,8 @@ internal static class WhatsAppFullWindowScreenOcr
     }
 
     /// <summary>
-    /// True when header OCR shows a clearly different chat name (never paste into this conversation).
+    /// True when right-pane header OCR shows a clearly different chat name (never paste here).
+    /// Sidebar-only name visibility does not suppress this — Phase 2 / dark-theme safety.
     /// </summary>
     public static bool ShowsClearlyDifferentChat(Snapshot snap, string expectedChatName)
     {
@@ -332,14 +467,22 @@ internal static class WhatsAppFullWindowScreenOcr
         if (SearchTypedNameVisible(snap, expectedChatName) &&
             (WhatsAppOcrQualityHelper.HasComposePlaceholder(text) || ConfirmsConversationReady(snap)))
         {
-            return false;
+            var typedHeader = ReadRightPaneHeaderLine(snap);
+            if (string.IsNullOrWhiteSpace(typedHeader) || NamesFuzzyMatch(expectedChatName, typedHeader))
+                return false;
         }
 
-        if (NameAppearsInSnapshot(snap, expectedChatName) ||
-            RightPaneHeaderMatches(snap, expectedChatName) ||
-            ActiveSearchResultMatches(snap, expectedChatName))
-        {
+        // Right-pane evidence that the target is open — not sidebar-only.
+        if (RightPaneHeaderMatches(snap, expectedChatName))
             return false;
+
+        // Search transition: typed/query row may match while header is empty or matching.
+        // A clearly different right-pane header still means wrong chat.
+        if (ActiveSearchResultMatches(snap, expectedChatName))
+        {
+            var searchHeader = ReadRightPaneHeaderLine(snap);
+            if (string.IsNullOrWhiteSpace(searchHeader) || NamesFuzzyMatch(expectedChatName, searchHeader))
+                return false;
         }
 
         var headerLine = ReadRightPaneHeaderLine(snap);

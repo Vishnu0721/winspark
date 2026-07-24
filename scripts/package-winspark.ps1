@@ -1,5 +1,11 @@
 # Packages winSpark for testers (self-contained win-x64, no .NET SDK required on target PC).
-# Does not modify application source - build + publish + zip only.
+# Phase 5: reliability guardrails run before publish/zip.
+#   Guardrails only (no zip):  powershell -File scripts\package-winspark.ps1 -GuardrailsOnly
+# Does not modify application source - build + tests (+ optional publish/zip).
+param(
+    [switch]$GuardrailsOnly
+)
+
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -17,7 +23,10 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $TestsProject = Join-Path $Root "tests\WinSpark.Tests\WinSpark.Tests.csproj"
+# Phase 5 reliability locks (Phases 1-4) + existing stability/portability suite.
 $StabilityTestFilter = @(
+    "FullyQualifiedName~WhatsAppReliabilityGuardrail",
+    "FullyQualifiedName~OcrImagePreprocessorDarkTheme",
     "FullyQualifiedName~WhatsAppChatNameRules",
     "FullyQualifiedName~WhatsAppRefreshPickerStability",
     "FullyQualifiedName~WhatsAppPortableLayout",
@@ -26,6 +35,7 @@ $StabilityTestFilter = @(
     "FullyQualifiedName~WhatsAppUnreadChatListParser",
     "FullyQualifiedName~WhatsAppFetchSendOutcome",
     "FullyQualifiedName~WhatsAppFullWindowScreenOcr",
+    "FullyQualifiedName~FetchWebhookRelayService",
     "FullyQualifiedName~Browser",
     "FullyQualifiedName~AppObservation",
     "FullyQualifiedName~WindowObservation",
@@ -36,11 +46,17 @@ $StabilityTestFilter = @(
     "FullyQualifiedName~ObservationActionRules"
 ) -join "|"
 
-Write-Host "==> Running stability / portability tests..." -ForegroundColor Cyan
+Write-Host "==> Running Phase 5 reliability / stability guardrails..." -ForegroundColor Cyan
 dotnet test $TestsProject -c Release --no-build `
     --filter $StabilityTestFilter `
     --verbosity minimal
-if ($LASTEXITCODE -ne 0) { throw "Stability tests failed - fix before packaging." }
+if ($LASTEXITCODE -ne 0) { throw "Reliability guardrails failed - fix before packaging." }
+
+if ($GuardrailsOnly) {
+    Write-Host ""
+    Write-Host "Guardrails passed. Skipping publish/zip (-GuardrailsOnly)." -ForegroundColor Green
+    exit 0
+}
 
 Write-Host "==> Publishing self-contained win-x64 to $OutDir ..." -ForegroundColor Cyan
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
@@ -95,12 +111,14 @@ REQUIREMENTS
   - Only ONE winSpark instance (app blocks a second launch automatically)
   - Display scale 100%-150% recommended; keep WhatsApp reasonably sized
   - Use chat names from YOUR WhatsApp account (names differ on every PC)
+  - Prefer WhatsApp Settings -> Chats -> Theme -> Light for most reliable OCR
+    (Dark theme is supported; Light is still the safest for client demos)
 
 ----------------------------------------------------------------------
 WORKS THE SAME ON OTHER PCs (portability)
 ----------------------------------------------------------------------
 
-  winSpark does not ship a fixed chat list — each account has different
+  winSpark does not ship a fixed chat list - each account has different
   groups and contacts. On any machine the flow is identical:
 
     Refresh chats -> pick or type YOUR chat name -> Verify binding (x2)
@@ -112,9 +130,10 @@ WORKS THE SAME ON OTHER PCs (portability)
   For reliable results on any PC:
     - Open WhatsApp on the "Chats" tab (full list visible, not search)
     - Do not minimize WhatsApp during Refresh, Verify, or Send
+    - Clear the WhatsApp search box before Verify/Send if it still has text
     - After "Refresh chats", winSpark should return to the front automatically
     - If a name looks clipped in the picker, type the full name from WhatsApp
-    - Verify/send use the name you typed — they do not depend on OCR alone
+    - Verify/send use the name you typed - they do not depend on OCR alone
 
   Display: 1920x1080 or 1366x768 with 100%-125% scale is tested; very small
   or maximized-on-4K windows may need a slightly larger WhatsApp window.
@@ -123,14 +142,16 @@ WORKS THE SAME ON OTHER PCs (portability)
 SAME BEHAVIOR AS DEVELOPER (every tester / client)
 ----------------------------------------------------------------------
 
-  - Use ONLY this zip — do not copy single DLLs from another PC or run
+  - Use ONLY this zip - do not copy single DLLs from another PC or run
     a Debug build from Visual Studio on a tester machine.
   - Everyone runs the same self-contained Release build (winSpark.exe).
   - Settings and chat bindings live in %LocalAppData%\winSpark\ per
-    Windows user — that is expected; follow the same UI steps on each PC.
+    Windows user - that is expected; follow the same UI steps on each PC.
   - Chat names differ per WhatsApp account; webhook host is always
     localhost:5001 while winSpark is open on that same machine.
   - One winSpark instance only (second launch is blocked by design).
+  - Do not mix this zip with older tester folders on the same PC - unzip
+    to a fresh folder (e.g. C:\Tools\winSpark-test) and run that exe.
 
 ----------------------------------------------------------------------
 BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
@@ -160,11 +181,14 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
 
   No .NET SDK install needed - this build is self-contained.
 
+  Left panel: hover the thin left edge to open Active Windows, move away to close.
+  Select WhatsApp from that list before Verify/Send.
+
 ----------------------------------------------------------------------
 2. WHATSAPP MONITOR - UI TEST (groups + contacts)
 ----------------------------------------------------------------------
 
-  Before starting: open WhatsApp Desktop and keep it logged in.
+  Before starting: open WhatsApp Desktop and keep it logged in (Light theme preferred).
 
   A. Select WhatsApp in the winSpark left panel (Active Windows).
 
@@ -183,7 +207,7 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
 
   C2. Click **Add to Chats** (both checks must be green)
      - The chat appears in the Chats list at the top
-     - Verifying alone does NOT add a chat — you must click Add to Chats
+     - Verifying alone does NOT add a chat - you must click Add to Chats
 
   D. Enable the Monitoring toggle (needs at least one chat in the list).
 
@@ -202,11 +226,11 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
      - ONE normal contact (1:1 chat)
 
   H. MULTIPLE CHATS (groups + contacts)
-     - Set up chat 1 (steps B-D) — it appears under Chats (name + status)
-     - Click "Add chat" — set up chat 2 with its own webhook URL
+     - Set up chat 1 (steps B-D) - it appears under Chats (name + status)
+     - Click "Add chat" - set up chat 2 with its own webhook URL
      - Click "Use" on a chat row to load it into the form below
      - Both chats should show as Enabled (green dot, not Paused)
-     - Turn Monitoring ON — each chat polls its own URL (~3s apart)
+     - Turn Monitoring ON - each chat polls its own URL (~3s apart)
      - Queue a test message per chat (local mock section)
      - Activity log: try "Verify & send only" to see verify + send lines only
 
@@ -216,14 +240,16 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
      - WhatsApp on Chats tab, window visible (not minimized)
      - Exact chat name from YOUR sidebar (Refresh or type manually)
      - Both Verify bindings green before Monitoring ON
-     - Do not switch apps during Verify or Send (10-15 seconds)
+     - Do not switch apps during Verify or Send (keep WhatsApp in front)
      - One winSpark instance only
+     - If Activity log shows "Skipped - max attempts reached (2/2)":
+         turn Monitoring OFF/ON, re-verify, then queue a NEW test message
      - If send fails: re-verify chat + webhook, clear WhatsApp search box,
        then queue again
 
-  Monitoring is OFF at startup (by design) — re-enable after both checks are green.
+  Monitoring is OFF at startup (by design) - re-enable after both checks are green.
 
-  Startup does not open WhatsApp automatically — only Verify/Send actions do.
+  Startup does not open WhatsApp automatically - only Verify/Send actions do.
 
 ----------------------------------------------------------------------
 3. OPTIONAL - COMMAND-LINE TEST (after monitoring is enabled)
@@ -263,6 +289,7 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
   3. Queue another test message in winSpark.
   4. winSpark should reopen the chat and send again.
      Activity log should show [Send] success, not a reopen failure.
+     Brief search/open is normal; paste must only go to the verified chat.
 
 ----------------------------------------------------------------------
 5. TROUBLESHOOTING
@@ -271,14 +298,20 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
   Verify chat fails:
     - Use the exact name from WhatsApp search/sidebar
     - Chat must exist on your logged-in account
+    - Prefer Light theme; clear search box; keep window visible
 
   Verify webhook fails:
     - winSpark must be running (mock API on port 5001)
     - Only one winSpark instance open
 
-  Send fails:
+  Send fails / header OCR empty:
     - Keep WhatsApp visible; do not switch apps during send
+    - Switch WhatsApp to Light theme and retry
     - Re-verify both bindings (chat + webhook), then try again
+
+  Skipped - max attempts reached (2/2):
+    - Expected safety cap after 2 failed tries on that queue row
+    - Monitoring OFF/ON, re-verify, queue a fresh test message
 
   Refresh chats shows wrong or empty list:
     - WhatsApp must be on Chats tab with several rows visible
@@ -290,7 +323,7 @@ BROWSER / OUTLOOK / CURSOR / EXPLORER (read-only observation)
     - Do not launch winSpark twice (second launch is blocked)
 
   Second winSpark won't start:
-    - Expected — close the running instance first
+    - Expected - close the running instance first
 
   SmartScreen / blocked exe:
     - Click "More info" -> "Run anyway" (unsigned local build)

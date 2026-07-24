@@ -98,6 +98,10 @@ public static class FetchWebhookDefaults
     public const int DefaultPollIntervalSeconds = 3;
     public const int MaxSendAttempts = 2;
     public const int RetryDelaySeconds = 12;
+    /// <summary>
+    /// Revive messages stuck in Sending/orphan Pending after a crash — must exceed one normal send (~60s).
+    /// </summary>
+    public const int SendingStaleSeconds = 90;
 
     public static string MockUrlForGroup(string groupName)
     {

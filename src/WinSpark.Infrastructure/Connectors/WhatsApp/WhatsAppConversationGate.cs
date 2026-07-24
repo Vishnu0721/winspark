@@ -30,12 +30,12 @@ public readonly record struct WhatsAppConversationGateResult(
 /// SINGLE source of truth for "is the target chat open?" — used by verify, send, the
 /// session fast-path, and the switcher accept step so every layer agrees.
 ///
-/// One rule (matches the proven working spec):
+/// One rule (matches the proven working spec + Phase 2 paste identity):
 ///   * <see cref="WhatsAppConversationState.WrongChatOpen"/> — a DIFFERENT likely chat name
 ///     is shown (UIA window title or chat-header OCR). Highest priority; never paste here.
-///   * <see cref="WhatsAppConversationState.TargetOpen"/> — header (UIA title or header-crop
-///     OCR) matches the target, OR compose is visible AND a header-band OCR match for the
-///     target is present.
+///   * <see cref="WhatsAppConversationState.TargetOpen"/> — UIA/header-crop match, OR
+///     full-window <see cref="WhatsAppFullWindowScreenOcr.ConfirmsTargetForPaste"/> (right-pane
+///     header evidence). Sidebar-only name match is never TargetOpen.
 ///   * <see cref="WhatsAppConversationState.NoChatOpen"/> — empty welcome panel or nothing
 ///     conclusive.
 ///
@@ -122,30 +122,20 @@ public static class WhatsAppConversationGate
         var fullText = fullOcr.Text ?? string.Empty;
 
         var fullSnap = new WhatsAppFullWindowScreenOcr.Snapshot(fullOcr, width, height);
+        var ocrCompose = WhatsAppOcrQualityHelper.HasComposePlaceholder(fullText);
+        var readyForPasteCompose = composeVisible || ocrCompose;
 
-        // Full-window path (primary for WebView2): compose ready + name match.
-        if ((WhatsAppOcrQualityHelper.HasComposePlaceholder(fullText) || composeVisible) &&
-            !WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(fullText))
-        {
-            if (WhatsAppUnreadChatListParser.ConversationHeaderMatches(fullOcr, width, height, chatName) ||
-                WhatsAppUnreadChatListParser.HeaderBandContainsChatName(fullOcr, width, height, chatName) ||
-                WhatsAppFullWindowScreenOcr.ActiveSearchResultMatches(fullSnap, chatName) ||
-                WhatsAppFullWindowScreenOcr.NameAppearsInSnapshot(fullSnap, chatName) ||
-                WhatsAppFullWindowScreenOcr.SearchTypedNameVisible(fullSnap, chatName))
-            {
-                return new WhatsAppConversationGateResult(WhatsAppConversationState.TargetOpen, chatName, true);
-            }
-        }
-
-        if (composeVisible &&
-            (WhatsAppUnreadChatListParser.ConversationHeaderMatches(fullOcr, width, height, chatName) ||
-             WhatsAppUnreadChatListParser.HeaderBandContainsChatName(fullOcr, width, height, chatName)))
+        // Full-window path (primary for WebView2): Phase 2 right-pane evidence only —
+        // never TargetOpen on sidebar-only NameAppearsInSnapshot (dark-theme false open).
+        if (readyForPasteCompose &&
+            !WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(fullText) &&
+            WhatsAppFullWindowScreenOcr.ConfirmsTargetForPaste(fullSnap, chatName, readyForPasteCompose))
         {
             return new WhatsAppConversationGateResult(WhatsAppConversationState.TargetOpen, chatName, true);
         }
 
         if (!WhatsAppOcrQualityHelper.LooksLikeEmptyConversationPanel(fullText) &&
-            WhatsAppFullWindowScreenOcr.ConfirmsTargetConversation(fullSnap, chatName))
+            WhatsAppFullWindowScreenOcr.ConfirmsTargetForPaste(fullSnap, chatName, composeVisible))
         {
             return new WhatsAppConversationGateResult(WhatsAppConversationState.TargetOpen, chatName, composeVisible);
         }
@@ -158,9 +148,9 @@ public static class WhatsAppConversationGate
             WhatsAppChatNameRules.IsLikelyChatName(activeName) &&
             IsClearlyDifferentChat(chatName, activeName) &&
             !WhatsAppFullWindowScreenOcr.NamesFuzzyMatch(chatName, activeName) &&
-            !WhatsAppFullWindowScreenOcr.NameAppearsInSnapshot(fullSnap, chatName) &&
-            !WhatsAppFullWindowScreenOcr.ActiveSearchResultMatches(fullSnap, chatName) &&
-            !WhatsAppFullWindowScreenOcr.SearchTypedNameVisible(fullSnap, chatName))
+            !WhatsAppFullWindowScreenOcr.RightPaneHeaderMatches(fullSnap, chatName) &&
+            !WhatsAppFullWindowScreenOcr.SearchTypedNameVisible(fullSnap, chatName) &&
+            !WhatsAppFullWindowScreenOcr.ActiveSearchResultMatches(fullSnap, chatName))
         {
             return new WhatsAppConversationGateResult(WhatsAppConversationState.WrongChatOpen, activeName, composeVisible);
         }

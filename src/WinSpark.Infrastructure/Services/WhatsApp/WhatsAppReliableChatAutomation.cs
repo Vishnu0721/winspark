@@ -110,24 +110,19 @@ public sealed class WhatsAppReliableChatAutomation
         if (snap is null)
             return false;
 
-        if (WhatsAppFullWindowScreenOcr.ShowsClearlyDifferentChat(snap, chatName))
-            return false;
-
-        if (WhatsAppFullWindowScreenOcr.ConfirmsTargetConversation(snap, chatName))
-            return true;
-
         var composeReady = await _sta.InvokeAsync(
                 () => WhatsAppConversationStateHelper.HasVisibleComposeInput(handle) ||
                       WhatsAppConversationStateHelper.WaitForVisibleComposeInput(handle, 1500),
                 cancellationToken)
             .ConfigureAwait(false);
 
-        return composeReady &&
-               WhatsAppFullWindowScreenOcr.ConfirmsTargetConversation(snap, chatName, composeReady);
+        return WhatsAppFullWindowScreenOcr.LiveConversationReadyForPaste(snap, chatName, composeReady);
     }
 
     private async Task<ReliableChatResult> ConfirmOpenAsync(long handle, string chatName, CancellationToken cancellationToken)
     {
+        var headerBlindStreak = 0;
+
         foreach (var delayMs in new[] { 500, 1000, 1500, 2000, 3000, 4000 })
         {
             await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
@@ -150,6 +145,33 @@ public sealed class WhatsAppReliableChatAutomation
                 return new ReliableChatResult(false, true, eval.MatchedName ?? string.Empty,
                     $"A different chat ('{eval.MatchedName}') opened — check the exact name of '{chatName}'.");
             }
+
+            // Diagnostics + fail-fast only. Success / wrong-chat / paste rules unchanged.
+            if (eval.Diagnostic is { } diagnostic)
+            {
+                _logger.LogInformation(
+                    "[Reliable] ConfirmOpen '{Chat}': {Summary}",
+                    chatName,
+                    diagnostic.Summary);
+
+                if (WhatsAppFullWindowScreenOcr.IsHeaderOcrBlindForConfirm(diagnostic))
+                {
+                    headerBlindStreak++;
+                    if (WhatsAppFullWindowScreenOcr.ShouldFailFastOnHeaderOcrBlind(headerBlindStreak))
+                    {
+                        _logger.LogWarning(
+                            "[Reliable] Fail-fast '{Chat}': header OCR empty for {Count} compose-ready attempts (Dark theme likely)",
+                            chatName,
+                            headerBlindStreak);
+                        return new ReliableChatResult(false, false, chatName,
+                            WhatsAppChatOpenFailureMessages.HeaderOcrUnreadable(chatName));
+                    }
+                }
+                else
+                {
+                    headerBlindStreak = 0;
+                }
+            }
         }
 
         _logger.LogWarning("[Reliable] Full-window OCR could not confirm '{Chat}'", chatName);
@@ -167,35 +189,38 @@ public sealed class WhatsAppReliableChatAutomation
             .ConfigureAwait(false);
 
         if (snap is null)
-            return new FullWindowEval(false, false, null);
+            return new FullWindowEval(false, false, null, null);
 
         var composeReady = await _sta.InvokeAsync(
                 () => WhatsAppConversationStateHelper.HasVisibleComposeInput(handle),
                 cancellationToken)
             .ConfigureAwait(false);
 
-        if (WhatsAppFullWindowScreenOcr.ConfirmsTargetConversation(snap, chatName, composeReady))
-            return new FullWindowEval(true, false, chatName);
+        var diagnostic = WhatsAppFullWindowScreenOcr.DiagnoseLiveConversationReadyForPaste(
+            snap, chatName, composeReady);
+
+        if (diagnostic.ConfirmsTarget)
+            return new FullWindowEval(true, false, chatName, diagnostic);
 
         if (WhatsAppFullWindowScreenOcr.ShowsClearlyDifferentChat(snap, chatName))
         {
             var headerName = ReadHeaderName(snap);
             if (!WhatsAppFullWindowScreenOcr.NamesFuzzyMatch(chatName, headerName))
-                return new FullWindowEval(false, true, headerName);
+                return new FullWindowEval(false, true, headerName, diagnostic);
         }
 
-        // Gate fallback (uses same full-window capture internally).
+        // Gate fallback (uses same Phase 2-aligned TargetOpen rules).
         var gate = await GateAsync(handle, chatName, cancellationToken).ConfigureAwait(false);
         if (gate.IsTargetOpen)
-            return new FullWindowEval(true, false, gate.ActiveChatName ?? chatName);
+            return new FullWindowEval(true, false, gate.ActiveChatName ?? chatName, diagnostic);
 
         if (gate.IsWrongChat)
         {
             if (!WhatsAppFullWindowScreenOcr.NamesFuzzyMatch(chatName, gate.ActiveChatName))
-                return new FullWindowEval(false, true, gate.ActiveChatName);
+                return new FullWindowEval(false, true, gate.ActiveChatName, diagnostic);
         }
 
-        return new FullWindowEval(false, false, null);
+        return new FullWindowEval(false, false, null, diagnostic);
     }
 
     private static string? ReadHeaderName(WhatsAppFullWindowScreenOcr.Snapshot snap)
@@ -246,7 +271,11 @@ public sealed class WhatsAppReliableChatAutomation
     private Task<WhatsAppConversationGateResult> GateAsync(long handle, string chatName, CancellationToken cancellationToken) =>
         WhatsAppConversationGate.EvaluateAsync(handle, chatName, _capture, _ocr, _layout, cancellationToken);
 
-    private readonly record struct FullWindowEval(bool IsTargetOpen, bool IsWrongChat, string? MatchedName);
+    private readonly record struct FullWindowEval(
+        bool IsTargetOpen,
+        bool IsWrongChat,
+        string? MatchedName,
+        WhatsAppFullWindowScreenOcr.PasteReadinessDiagnostic? Diagnostic);
 
     private static bool SearchOpenAndFocusCompose(long handle, string chatName)
     {

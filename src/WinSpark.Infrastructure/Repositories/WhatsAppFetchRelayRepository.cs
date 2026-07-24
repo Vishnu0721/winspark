@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using WinSpark.Domain.Entities;
 using WinSpark.Domain.Interfaces.Repositories;
+using WinSpark.Domain.Models.Connectors;
 using WinSpark.Infrastructure.Data;
 
 namespace WinSpark.Infrastructure.Repositories;
@@ -193,11 +194,73 @@ public sealed class WhatsAppFetchRelayRepository : IWhatsAppFetchRelayRepository
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT * FROM WhatsAppFetchRelayMessages
-            WHERE State IN (3, 4) AND AttemptCount < 3
-              AND (NextRetryUtc IS NULL OR NextRetryUtc <= $now)
+            WHERE AttemptCount < $maxAttempts
+              AND (
+                    (State IN (3, 4) AND (NextRetryUtc IS NULL OR NextRetryUtc <= $now))
+                 OR (State = 1 AND NextRetryUtc IS NOT NULL AND NextRetryUtc <= $now)
+                 OR (State = 1 AND NextRetryUtc IS NULL AND FetchUtc <= $staleBefore)
+              )
             ORDER BY FetchUtc ASC;
             """;
         command.Parameters.AddWithValue("$now", DateTime.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue(
+            "$staleBefore",
+            DateTime.UtcNow.AddSeconds(-FetchWebhookDefaults.SendingStaleSeconds).ToString("O"));
+        command.Parameters.AddWithValue("$maxAttempts", FetchWebhookDefaults.MaxSendAttempts);
+        return await ReadMessagesAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<WhatsAppFetchRelayMessageEntity>> GetStaleSendingMessagesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT * FROM WhatsAppFetchRelayMessages
+            WHERE State = 1
+              AND (
+                    (NextRetryUtc IS NOT NULL AND NextRetryUtc <= $now)
+                 OR (NextRetryUtc IS NULL AND FetchUtc <= $staleBefore)
+              )
+            ORDER BY FetchUtc ASC;
+            """;
+        command.Parameters.AddWithValue("$now", DateTime.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue(
+            "$staleBefore",
+            DateTime.UtcNow.AddSeconds(-FetchWebhookDefaults.SendingStaleSeconds).ToString("O"));
+        return await ReadMessagesAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<WhatsAppFetchRelayMessageEntity>> GetSendingMessagesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT * FROM WhatsAppFetchRelayMessages
+            WHERE State = 1
+            ORDER BY FetchUtc ASC;
+            """;
+        return await ReadMessagesAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<WhatsAppFetchRelayMessageEntity>> GetOrphanedPendingMessagesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // Pending left after crash: old enough that an in-flight poll is unlikely still running.
+        command.CommandText = """
+            SELECT * FROM WhatsAppFetchRelayMessages
+            WHERE State = 0
+              AND AttemptCount < $maxAttempts
+              AND FetchUtc <= $staleBefore
+            ORDER BY FetchUtc ASC;
+            """;
+        command.Parameters.AddWithValue(
+            "$staleBefore",
+            DateTime.UtcNow.AddSeconds(-FetchWebhookDefaults.SendingStaleSeconds).ToString("O"));
+        command.Parameters.AddWithValue("$maxAttempts", FetchWebhookDefaults.MaxSendAttempts);
         return await ReadMessagesAsync(command, cancellationToken).ConfigureAwait(false);
     }
 

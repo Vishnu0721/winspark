@@ -1,3 +1,4 @@
+using WinSpark.Domain.Entities;
 using WinSpark.Domain.Models.Connectors;
 using WinSpark.Domain.Utilities;
 
@@ -16,6 +17,48 @@ public sealed class WhatsAppFetchSendOutcomeTests
 
         Assert.Equal(WhatsAppSendOutcome.Unknown, outcome);
         Assert.NotEqual(WhatsAppSendOutcome.Delivered, outcome);
+    }
+
+    [Fact]
+    public void IsStaleSending_UsesNextRetryDeadline()
+    {
+        var now = DateTime.UtcNow;
+        Assert.False(WhatsAppFetchSendOutcomeRules.IsStaleSending(
+            WhatsAppFetchRelayMessageState.Sending,
+            nextRetryUtc: now.AddSeconds(30),
+            fetchUtc: now.AddMinutes(-5),
+            utcNow: now));
+
+        Assert.True(WhatsAppFetchSendOutcomeRules.IsStaleSending(
+            WhatsAppFetchRelayMessageState.Sending,
+            nextRetryUtc: now.AddSeconds(-1),
+            fetchUtc: now.AddMinutes(-5),
+            utcNow: now));
+    }
+
+    [Fact]
+    public void IsStaleSending_FallsBackToFetchUtcWhenNoDeadline()
+    {
+        var now = DateTime.UtcNow;
+        Assert.False(WhatsAppFetchSendOutcomeRules.IsStaleSending(
+            WhatsAppFetchRelayMessageState.Sending,
+            nextRetryUtc: null,
+            fetchUtc: now.AddSeconds(-30),
+            utcNow: now,
+            staleSeconds: 90));
+
+        Assert.True(WhatsAppFetchSendOutcomeRules.IsStaleSending(
+            WhatsAppFetchRelayMessageState.Sending,
+            nextRetryUtc: null,
+            fetchUtc: now.AddSeconds(-120),
+            utcNow: now,
+            staleSeconds: 90));
+
+        Assert.False(WhatsAppFetchSendOutcomeRules.IsStaleSending(
+            WhatsAppFetchRelayMessageState.Pending,
+            nextRetryUtc: null,
+            fetchUtc: now.AddMinutes(-10),
+            utcNow: now));
     }
 
     [Fact]

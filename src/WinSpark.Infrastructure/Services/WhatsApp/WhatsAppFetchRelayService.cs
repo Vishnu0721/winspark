@@ -86,6 +86,7 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         _relayEnabled = false;
         _scheduler.SetRelayEnabled(false);
         _scheduler.SyncBindings(Array.Empty<WhatsAppFetchBindingEntity>());
+        await RecoverStaleQueueAsync(cancellationToken).ConfigureAwait(false);
         await EnsureLocalMockForBindingsAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -102,8 +103,12 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
 
         if (enabled)
         {
+            await RecoverStaleQueueAsync(cancellationToken).ConfigureAwait(false);
+            ResetSendSessionsForEnabledBindings(await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false));
             await EnsureLocalMockForBindingsAsync(cancellationToken).ConfigureAwait(false);
             await SyncSchedulerAsync(cancellationToken).ConfigureAwait(false);
+            // Deliver recovered Retrying rows even when the webhook already emptied.
+            await ProcessRetriesAsync(cancellationToken).ConfigureAwait(false);
             var bindings = await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false);
             if (pollBindingsOnEnable)
             {
@@ -117,6 +122,103 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         }
 
         NotifyStatusChanged();
+    }
+
+    /// <summary>
+    /// Queue recovery: revive stale Sending and orphaned Pending into Retrying so the
+    /// existing retry sweep can deliver them. Never pastes into WhatsApp by itself.
+    /// </summary>
+    private async Task RecoverStaleQueueAsync(CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var revived = 0;
+
+        var staleSending = await _repository.GetStaleSendingMessagesAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var message in staleSending)
+        {
+            if (!WhatsAppFetchSendOutcomeRules.IsStaleSending(
+                    message.State, message.NextRetryUtc, message.FetchUtc, now))
+            {
+                continue;
+            }
+
+            await _repository.UpdateMessageAsync(
+                PrepareRecoveredRetry(message, "Recovered from stale Sending"),
+                cancellationToken).ConfigureAwait(false);
+            revived++;
+            _logger.LogWarning(
+                "Fetch-Webhook queue recovery revived stale Sending (id={MessageId}, binding={BindingId})",
+                message.MessageId,
+                message.BindingId);
+        }
+
+        var orphanedPending = await _repository.GetOrphanedPendingMessagesAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var message in orphanedPending)
+        {
+            await _repository.UpdateMessageAsync(
+                PrepareRecoveredRetry(message, "Recovered orphaned Pending"),
+                cancellationToken).ConfigureAwait(false);
+            revived++;
+            _logger.LogWarning(
+                "Fetch-Webhook queue recovery revived orphaned Pending (id={MessageId}, binding={BindingId})",
+                message.MessageId,
+                message.BindingId);
+        }
+
+        var stillSending = await _repository.GetSendingMessagesAsync(cancellationToken).ConfigureAwait(false);
+        var activeSendingBindings = stillSending
+            .Select(m => m.BindingId)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var bindings = await _repository.GetBindingsAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var binding in bindings)
+        {
+            var state = binding.LastFetchState?.Trim() ?? string.Empty;
+            if (!state.Equals("sending", StringComparison.OrdinalIgnoreCase) &&
+                !state.Equals("send-failed", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (activeSendingBindings.Contains(binding.BindingId))
+                continue;
+
+            await _repository.UpdateBindingStatusAsync(
+                    binding.BindingId, "blank", null, null, string.Empty, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (revived > 0)
+        {
+            _monitorActivity.Record(
+                string.Empty,
+                "Monitor",
+                $"Queue recovery — revived {revived} stale send(s)");
+            LastTickHint = $"Queue recovery revived {revived} stale send(s) — will retry when Monitor is ON.";
+        }
+
+        NotifyStatusChanged();
+    }
+
+    /// <summary>
+    /// Retrying + due-now so the retry sweep / ProcessRetries can deliver.
+    /// Pending alone is a dead-end after the webhook body is already consumed.
+    /// </summary>
+    private static WhatsAppFetchRelayMessageEntity PrepareRecoveredRetry(
+        WhatsAppFetchRelayMessageEntity message,
+        string lastError) =>
+        message with
+        {
+            State = WhatsAppFetchRelayMessageState.Retrying,
+            NextRetryUtc = DateTime.UtcNow,
+            LastError = lastError
+        };
+
+    private void ResetSendSessionsForEnabledBindings(IReadOnlyList<WhatsAppFetchBindingEntity> bindings)
+    {
+        _groupSender.ResetRelaySendTarget();
+        foreach (var binding in GetEnabledBindingsOrdered(bindings))
+            _groupSender.ResetGroupSendSession(binding.GroupName);
     }
 
     public Task<IReadOnlyList<WhatsAppFetchBindingEntity>> GetBindingsAsync(CancellationToken cancellationToken = default) =>
@@ -408,13 +510,38 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                 case WhatsAppFetchRelayMessageState.Pending:
                 case WhatsAppFetchRelayMessageState.Failed:
                 case WhatsAppFetchRelayMessageState.Retrying:
-                case WhatsAppFetchRelayMessageState.Sending:
                     if (relayGateHeld)
                         await SendStoredMessageCoreAsync(binding, existing with { MessageText = fetch.Message }, cancellationToken)
                             .ConfigureAwait(false);
                     else
                         await SendStoredMessageAsync(binding, existing with { MessageText = fetch.Message }, cancellationToken)
                             .ConfigureAwait(false);
+                    return;
+
+                case WhatsAppFetchRelayMessageState.Sending:
+                    if (WhatsAppFetchSendOutcomeRules.IsStaleSending(
+                            existing.State, existing.NextRetryUtc, existing.FetchUtc, now))
+                    {
+                        var revived = PrepareRecoveredRetry(
+                            existing with { MessageText = fetch.Message },
+                            "Recovered from stale Sending");
+                        await _repository.UpdateMessageAsync(revived, cancellationToken).ConfigureAwait(false);
+                        _logger.LogWarning(
+                            "Fetch-Webhook revived stale Sending message for {Group} (id={MessageId})",
+                            binding.GroupName,
+                            existing.MessageId);
+                        _monitorActivity.Record(
+                            binding.GroupName,
+                            "Poll",
+                            "Resuming stale send — retrying delivery");
+                        if (relayGateHeld)
+                            await SendStoredMessageCoreAsync(binding, revived, cancellationToken).ConfigureAwait(false);
+                        else
+                            await SendStoredMessageAsync(binding, revived, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    RecordSendSkip(binding.GroupName, "already Sending (in progress)", existing.MessageId);
                     return;
 
                 case WhatsAppFetchRelayMessageState.Sent:
@@ -425,6 +552,10 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
                             "Fetch-Webhook skipping duplicate external id {ExternalId} for {Group} (already sent)",
                             fetch.ExternalId,
                             binding.GroupName);
+                        _monitorActivity.Record(
+                            binding.GroupName,
+                            "Message",
+                            $"Skipped duplicate — already sent (external id {fetch.ExternalId})");
                         await _repository.UpdateBindingStatusAsync(
                             binding.BindingId, "duplicate", now, null, null,
                             $"Already sent (external id {fetch.ExternalId})", cancellationToken).ConfigureAwait(false);
@@ -459,6 +590,10 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
             _logger.LogWarning(
                 "Fetch-Webhook duplicate in-flight hash for {Group} — message consumed from API without resend",
                 binding.GroupName);
+            _monitorActivity.Record(
+                binding.GroupName,
+                "Message",
+                "Skipped duplicate — same message already being processed");
             await _repository.UpdateBindingStatusAsync(
                 binding.BindingId, "duplicate", now, null, null,
                 "Same message already being processed", cancellationToken).ConfigureAwait(false);
@@ -510,7 +645,13 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         CancellationToken cancellationToken)
     {
         if (message.AttemptCount >= FetchWebhookDefaults.MaxSendAttempts)
+        {
+            RecordSendSkip(
+                binding.GroupName,
+                $"max attempts reached ({message.AttemptCount}/{FetchWebhookDefaults.MaxSendAttempts})",
+                message.MessageId);
             return;
+        }
 
         await RelayCycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -523,6 +664,16 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
         }
     }
 
+    private void RecordSendSkip(string groupName, string reason, string? messageId = null)
+    {
+        _logger.LogInformation(
+            "Fetch-Webhook send skipped for {Group}: {Reason} (id={MessageId})",
+            groupName,
+            reason,
+            messageId ?? "n/a");
+        _monitorActivity.Record(groupName, "Send", $"Skipped — {reason}");
+    }
+
     private async Task SendStoredMessageCoreAsync(
         WhatsAppFetchBindingEntity binding,
         WhatsAppFetchRelayMessageEntity message,
@@ -530,26 +681,66 @@ public sealed class WhatsAppFetchRelayService : IWhatsAppFetchRelayService
     {
         var current = await _repository.GetMessageByIdAsync(message.MessageId, cancellationToken).ConfigureAwait(false);
         if (current is null)
+        {
+            RecordSendSkip(binding.GroupName, "message not found in queue", message.MessageId);
             return;
+        }
 
-        if (current.State is WhatsAppFetchRelayMessageState.Sent or WhatsAppFetchRelayMessageState.Sending)
+        if (current.State is WhatsAppFetchRelayMessageState.Sent)
+        {
+            RecordSendSkip(binding.GroupName, $"already {current.State}", current.MessageId);
             return;
+        }
+
+        if (current.State is WhatsAppFetchRelayMessageState.Sending)
+        {
+            if (!WhatsAppFetchSendOutcomeRules.IsStaleSending(
+                    current.State, current.NextRetryUtc, current.FetchUtc, DateTime.UtcNow))
+            {
+                RecordSendSkip(binding.GroupName, "already Sending (in progress)", current.MessageId);
+                return;
+            }
+
+            current = PrepareRecoveredRetry(current, "Recovered from stale Sending");
+            await _repository.UpdateMessageAsync(current, cancellationToken).ConfigureAwait(false);
+            _logger.LogWarning(
+                "Fetch-Webhook revived stale Sending message for {Group} (id={MessageId})",
+                binding.GroupName,
+                current.MessageId);
+            _monitorActivity.Record(
+                binding.GroupName,
+                "Send",
+                "Resuming stale send — retrying delivery");
+        }
 
         if (current.AttemptCount >= FetchWebhookDefaults.MaxSendAttempts)
+        {
+            RecordSendSkip(
+                binding.GroupName,
+                $"max attempts reached ({current.AttemptCount}/{FetchWebhookDefaults.MaxSendAttempts})",
+                current.MessageId);
             return;
+        }
 
         var messageText = !string.IsNullOrWhiteSpace(message.MessageText) ? message.MessageText : current.MessageText;
         message = current with { MessageText = messageText };
 
         if (message.AttemptCount >= FetchWebhookDefaults.MaxSendAttempts)
+        {
+            RecordSendSkip(
+                binding.GroupName,
+                $"max attempts reached ({message.AttemptCount}/{FetchWebhookDefaults.MaxSendAttempts})",
+                message.MessageId);
             return;
+        }
 
         var attempt = message.AttemptCount + 1;
         var sending = message with
         {
             State = WhatsAppFetchRelayMessageState.Sending,
             AttemptCount = attempt,
-            NextRetryUtc = null
+            // Deadline for Phase 3 stale recovery — must exceed one normal send.
+            NextRetryUtc = DateTime.UtcNow.AddSeconds(FetchWebhookDefaults.SendingStaleSeconds)
         };
         await _repository.UpdateMessageAsync(sending, cancellationToken).ConfigureAwait(false);
         await _repository.UpdateBindingStatusAsync(

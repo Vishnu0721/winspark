@@ -1,26 +1,39 @@
 {
-  "ranAtUtc": "2026-07-10T15:37:53.5561161Z",
+  "ranAtUtc": "2026-07-24T11:19:00.9862317Z",
   "whatsAppRunning": true,
   "mainWindowTitle": "WhatsApp",
   "agentContext": "WhatsApp: chatting with \u0027WhatsApp\u0027.",
   "conversationTitle": "WhatsApp",
   "unreadCount": 0,
-  "resolvedHandle": 132180,
+  "resolvedHandle": 131470,
   "boundProcessName": "WhatsApp.Root",
   "observationWindows": [
     {
-      "Handle": 132180,
+      "Handle": 131470,
       "Title": "WhatsApp",
       "ProcessName": "WhatsApp.Root.exe",
       "IsActive": false
     }
   ],
   "sidebar": {
-    "Success": false,
-    "UnreadChatCount": 0,
-    "Source": "TieredScan\u002BChatListFallback",
-    "FailureReason": "No verified unread chats \u2014 keep WhatsApp chat list visible and Refresh.",
-    "chatNames": []
+    "Success": true,
+    "UnreadChatCount": 3,
+    "Source": "TieredScan\u002BLeftPanelOCR\u002BGreenBadge\u002B3Chats",
+    "FailureReason": null,
+    "chatNames": [
+      {
+        "ChatName": "APSSDC AWS DEVOPS BATCH",
+        "UnreadCount": 1
+      },
+      {
+        "ChatName": "Usha Cse",
+        "UnreadCount": 1
+      },
+      {
+        "ChatName": "Pradeep",
+        "UnreadCount": 1
+      }
+    ]
   },
   "capture": {
     "ChatName": "WhatsApp",
