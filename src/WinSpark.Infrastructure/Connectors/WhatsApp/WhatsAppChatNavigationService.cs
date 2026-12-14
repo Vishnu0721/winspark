@@ -104,27 +104,33 @@ public sealed class WhatsAppChatNavigationService
         Dictionary<string, WhatsAppSidebarChatInfo> merged,
         WhatsAppSidebarChatInfo row)
     {
-        var key = row.ChatName.Trim();
-        if (key.Length == 0)
+        var key = WhatsAppChatNameRules.SanitizePickableChatName(row.ChatName);
+        if (!WhatsAppChatNameRules.IsPickableChatName(key))
             return;
+
+        var incoming = new WhatsAppSidebarChatInfo
+        {
+            ChatName = key,
+            UnreadCount = row.UnreadCount,
+            ClickScreenX = row.ClickScreenX,
+            ClickScreenY = row.ClickScreenY
+        };
 
         var existingKey = WhatsAppChatNameRules.FindPickableMergeKey(merged.Keys, key);
         if (existingKey is null)
         {
-            merged[key] = new WhatsAppSidebarChatInfo
-            {
-                ChatName = WhatsAppChatNameRules.NormalizePickableChatName(row.ChatName),
-                UnreadCount = row.UnreadCount,
-                ClickScreenX = row.ClickScreenX,
-                ClickScreenY = row.ClickScreenY
-            };
+            merged[key] = incoming;
             return;
         }
 
-        var mergedRow = WhatsAppChatNameRules.MergePickableChatInfo(merged[existingKey], row);
+        var mergedRow = WhatsAppChatNameRules.MergePickableChatInfo(merged[existingKey], incoming);
+        var mergedName = WhatsAppChatNameRules.SanitizePickableChatName(mergedRow.ChatName);
+        if (!WhatsAppChatNameRules.IsPickableChatName(mergedName))
+            return;
+
         mergedRow = new WhatsAppSidebarChatInfo
         {
-            ChatName = WhatsAppChatNameRules.NormalizePickableChatName(mergedRow.ChatName),
+            ChatName = mergedName,
             UnreadCount = mergedRow.UnreadCount,
             ClickScreenX = mergedRow.ClickScreenX,
             ClickScreenY = mergedRow.ClickScreenY

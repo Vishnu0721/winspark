@@ -154,10 +154,17 @@ public partial class MainViewModel
 
         void AddOrMerge(WhatsAppSidebarChatInfo chat)
         {
-            if (!WhatsAppChatNameRules.IsPickableChatName(chat.ChatName))
+            var name = WhatsAppChatNameRules.SanitizePickableChatName(chat.ChatName);
+            if (!WhatsAppChatNameRules.IsPickableChatName(name))
                 return;
 
-            var name = chat.ChatName.Trim();
+            chat = new WhatsAppSidebarChatInfo
+            {
+                ChatName = name,
+                UnreadCount = chat.UnreadCount,
+                ClickScreenX = chat.ClickScreenX,
+                ClickScreenY = chat.ClickScreenY
+            };
             var existingKey = WhatsAppChatNameRules.FindPickableMergeKey(merged.Keys, name);
             if (existingKey is null)
             {

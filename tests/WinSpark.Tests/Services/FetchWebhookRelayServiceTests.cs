@@ -29,8 +29,9 @@ public sealed class FetchWebhookRelayServiceTests : IDisposable
                 It.IsAny<string>(),
                 It.IsAny<int>(),
                 It.IsAny<int>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string name, int _, int _, CancellationToken _) =>
+                It.IsAny<CancellationToken>(),
+                It.IsAny<bool>()))
+            .ReturnsAsync((string name, int _, int _, CancellationToken _, bool _) =>
                 WhatsAppGroupBindingResolveResult.Resolved(name, name, 100, 200, "test"));
         _dbPath = Path.Combine(Path.GetTempPath(), $"winspark-fetch-{Guid.NewGuid():N}.db");
         _factory = new SqliteConnectionFactory(_dbPath);

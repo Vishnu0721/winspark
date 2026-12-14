@@ -275,13 +275,58 @@ public static class WhatsAppChatNameRules
         @"^(?:[\W\d]{0,4}|[A-Za-z]{1,2}\)?)\s*WhatsApp(\s+Desktop)?$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly Regex UrlLikeRegex = new(
+        @"https?:/{0,2}|www\.|[a-z0-9-]{2,}\.(?:com|net|org|io|in|edu|cloud|gov)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex HtmlCssJunkRegex = new(
+        @"</?[a-z][\w-]*[>\s]|href\s*=|initial-scale|<link|<header",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly string[] SidebarPreviewGlueTokens =
+    [
+        " Dear ", " Greetings", " https", " http", " You:", " Thank ", " Thanks "
+    ];
+
+    /// <summary>
+    /// Strips message-preview OCR glued onto a sidebar name (URL, greeting, HTML).
+    /// Empty means the row is not a contact title.
+    /// </summary>
+    public static string SanitizePickableChatName(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        var trimmed = text.Trim();
+        if (LooksLikeUrlOrMarkupLabel(trimmed))
+            return string.Empty;
+
+        var cut = CutSidebarPreviewGlue(trimmed);
+        if (string.IsNullOrWhiteSpace(cut) || LooksLikeUrlOrMarkupLabel(cut))
+            return string.Empty;
+
+        var words = GetWords(cut);
+        if (words.Length == 1 && words[0].Length <= 2)
+            return string.Empty;
+
+        return NormalizePickableChatName(cut);
+    }
+
     /// <summary>Looser filter for Refresh-chats picker — keeps group/contact titles OCR often misclassifies.</summary>
     public static bool IsPickableChatName(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return false;
 
-        var trimmed = text.Trim();
+        var raw = text.Trim();
+        // Title-case sanitize must not turn lowercase previews ("ok sir") into fake names.
+        if (IsLikelyMessagePreview(raw) || IsLikelySidebarPreviewNoise(raw))
+            return false;
+
+        var trimmed = SanitizePickableChatName(raw);
+        if (string.IsNullOrWhiteSpace(trimmed))
+            return false;
+
         if (trimmed.Length < 2 || trimmed.Length > 80)
             return false;
         if (trimmed.StartsWith('~'))
@@ -306,8 +351,62 @@ public static class WhatsAppChatNameRules
             return false;
         if (IsLikelySidebarPreviewNoise(trimmed))
             return false;
+        if (LooksLikeUrlOrMarkupLabel(trimmed))
+            return false;
 
         return true;
+    }
+
+    /// <summary>
+    /// True when OCR is a webpage/code dump (or a URL row), not a WhatsApp chat title or thread.
+    /// </summary>
+    public static bool LooksLikeNonChatOcrDump(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var trimmed = text.Trim();
+        if (HtmlCssJunkRegex.IsMatch(trimmed))
+            return true;
+
+        return LooksLikeUrlOrMarkupLabel(trimmed) &&
+               !IsLikelyChatName(SanitizePickableChatName(trimmed));
+    }
+
+    internal static bool LooksLikeUrlOrMarkupLabel(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+
+        var trimmed = text.Trim();
+        if (HtmlCssJunkRegex.IsMatch(trimmed))
+            return true;
+        if (UrlLikeRegex.IsMatch(trimmed))
+            return true;
+
+        var compact = Regex.Replace(trimmed, @"\s+", string.Empty);
+        if (UrlLikeRegex.IsMatch(compact))
+            return true;
+
+        // OCR often drops "://" so a hostname still has several dots and no spaces.
+        var words = GetWords(trimmed);
+        if (words.Length <= 2 && compact.Count(static c => c == '.') >= 2 && compact.Any(char.IsLetter))
+            return true;
+
+        return false;
+    }
+
+    private static string CutSidebarPreviewGlue(string text)
+    {
+        var cutAt = text.Length;
+        foreach (var token in SidebarPreviewGlueTokens)
+        {
+            var idx = text.IndexOf(token, StringComparison.OrdinalIgnoreCase);
+            if (idx > 0 && idx < cutAt)
+                cutAt = idx;
+        }
+
+        return text[..cutAt].Trim();
     }
 
     /// <summary>Best-effort display label for refresh picker (OCR typos only — verify still uses typed name).</summary>

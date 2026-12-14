@@ -35,11 +35,13 @@ public sealed class ReplyGenerationService : IReplyGenerationService
     public (string System, string User) BuildPrompts(ConversationReplyInput input, int attempt, string? rejectionHint)
     {
         const string system =
-            "You are texting on WhatsApp as a real person, not an assistant. Write ONLY the reply text — " +
-            "casual, natural, and short (one or two sentences), the way a friend would text back. " +
+            "You are texting on WhatsApp as the account owner — a real person receiving messages, not an AI tutor. " +
+            "Write ONLY the reply text — casual, natural, and short (one or two sentences), the way a friend would text back. " +
             "Match the sender's tone and energy; use contractions and avoid corporate filler. " +
             "Reply in the same language as the latest incoming message — never switch languages. " +
-            "Address only the latest message. Do not repeat the prompt or add labels.";
+            "Address the latest incoming message content (the substance you were shown). " +
+            "Do NOT translate it, restate it, or continue their lecture / announce their next topic as if you were them. " +
+            "Do not add labels.";
         return (system, string.Empty);
     }
 
@@ -324,10 +326,145 @@ public sealed class ReplyGenerationService : IReplyGenerationService
         if (!string.IsNullOrWhiteSpace(userPrompt) && IsSameMessage(trimmed, userPrompt))
             return (false, "PromptEcho");
 
+        if (!string.IsNullOrWhiteSpace(userPrompt) && LooksLikeRestatementOrTranslation(trimmed, userPrompt))
+            return (false, "PromptEcho");
+
+        if (!string.IsNullOrWhiteSpace(userPrompt) &&
+            IsSubstantiveIncoming(userPrompt) &&
+            !AddressesLatestIncoming(trimmed, userPrompt))
+        {
+            return (false, "OffTopicVsLatest");
+        }
+
+        if (!string.IsNullOrWhiteSpace(userPrompt) &&
+            LooksLikeSkippedTeachingForNextTopic(trimmed, userPrompt))
+        {
+            return (false, "OffTopicVsLatest");
+        }
+
         if (!string.IsNullOrWhiteSpace(userPrompt) && ReplyLanguageHelper.IsLanguageMismatch(trimmed, userPrompt))
             return (false, "LanguageMismatch");
 
         return (true, string.Empty);
+    }
+
+    /// <summary>
+    /// Prepares the latest incoming bubble for the GPT reply prompt.
+    /// Must keep the visible substance (head) and any closing question (tail) — never only the last sentence.
+    /// </summary>
+    internal static string CleanMessageForGpt(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return string.Empty;
+
+        var cleaned = message.Trim();
+        cleaned = Regex.Replace(cleaned, @"\b\d{1,2}:\d{2}\s?(am|pm)?\b", " ", RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"v'/|v'/", " ", RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim();
+
+        const int maxChars = 1400;
+        if (cleaned.Length <= maxChars)
+            return cleaned;
+
+        // Long lecture: keep opening teaching content + closing ask (not last-sentence-only).
+        var headLen = Math.Min(900, cleaned.Length);
+        var tailLen = Math.Min(400, cleaned.Length - headLen);
+        var head = cleaned[..headLen].TrimEnd();
+        var tail = cleaned[^tailLen..].TrimStart();
+        return head + "\n…\n" + tail;
+    }
+
+    private static bool IsSubstantiveIncoming(string incoming) =>
+        incoming.Trim().Length >= 80 ||
+        incoming.Split([' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries).Length >= 16;
+
+    private static bool AddressesLatestIncoming(string reply, string incoming)
+    {
+        var keywords = ExtractContentKeywords(incoming);
+        if (keywords.Count == 0)
+            return true;
+
+        var replyLower = reply.ToLowerInvariant();
+        return keywords.Count(k => replyLower.Contains(k, StringComparison.Ordinal)) >= 1;
+    }
+
+    /// <summary>
+    /// True when incoming taught a topic then offered a later chapter, but the reply only accepts
+    /// that next chapter (e.g. heap notes + "Next up: Virtual Memory" → "Sure, let's jump into virtual memory").
+    /// </summary>
+    private static bool LooksLikeSkippedTeachingForNextTopic(string reply, string incoming)
+    {
+        var lower = incoming.ToLowerInvariant();
+        var offersNext =
+            lower.Contains("next up", StringComparison.Ordinal) ||
+            lower.Contains("want me to jump", StringComparison.Ordinal) ||
+            lower.Contains("shall we move", StringComparison.Ordinal) ||
+            Regex.IsMatch(lower, @"concept\s*#?\s*\d+", RegexOptions.CultureInvariant);
+
+        if (!offersNext)
+            return false;
+
+        var teachingHits = 0;
+        foreach (var marker in new[] { "heap", "vector", "o(log", "o(n)", "interview", "priority", "queue", "insert", "delete", "peek", "sorted", "algorithm" })
+        {
+            if (lower.Contains(marker, StringComparison.Ordinal))
+                teachingHits++;
+        }
+
+        if (teachingHits < 2)
+            return false;
+
+        var replyLower = reply.ToLowerInvariant();
+        var replyTouchesTeaching = new[] { "heap", "vector", "o(log", "o(n)", "interview", "priority", "queue", "insert", "delete", "peek", "sorted" }
+            .Any(m => replyLower.Contains(m, StringComparison.Ordinal));
+        if (replyTouchesTeaching)
+            return false;
+
+        return replyLower.Contains("jump", StringComparison.Ordinal) ||
+               replyLower.Contains("virtual", StringComparison.Ordinal) ||
+               replyLower.Contains("next", StringComparison.Ordinal) ||
+               replyLower.Contains("concept", StringComparison.Ordinal);
+    }
+
+    private static bool LooksLikeRestatementOrTranslation(string reply, string incoming)
+    {
+        var replyNorm = NormalizeForCompare(reply);
+        var incomingNorm = NormalizeForCompare(incoming);
+        if (replyNorm.Length < 12 || incomingNorm.Length < 12)
+            return false;
+
+        if (incomingNorm.Contains(replyNorm, StringComparison.Ordinal) && replyNorm.Length >= incomingNorm.Length * 0.5)
+            return true;
+
+        var replyWords = reply.ToLowerInvariant()
+            .Split([' ', '\n', '\r', '\t', '?', '!', '.', ',', ';', ':'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 4)
+            .ToHashSet(StringComparer.Ordinal);
+        if (replyWords.Count < 3)
+            return false;
+
+        var incomingLower = incoming.ToLowerInvariant();
+        var overlap = replyWords.Count(w => incomingLower.Contains(w, StringComparison.Ordinal));
+        return overlap >= Math.Max(3, (int)Math.Ceiling(replyWords.Count * 0.7));
+    }
+
+    private static List<string> ExtractContentKeywords(string message)
+    {
+        var stop = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "the", "a", "an", "and", "or", "to", "for", "of", "in", "on", "at", "is", "it", "you", "me", "my", "your",
+            "can", "could", "would", "please", "this", "that", "with", "from", "are", "was", "be", "do", "did", "have",
+            "has", "had", "will", "what", "when", "where", "how", "about", "next", "want", "jump", "into", "concept",
+            "sure", "lets", "let", "know", "here", "there", "just", "like", "from", "they", "them", "their"
+        };
+
+        return message.ToLowerInvariant()
+            .Split([' ', '\n', '\r', '\t', '?', '!', '.', ',', ';', ':', '"', '\'', '(', ')', '[', ']', '/', '\\'],
+                StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 4 && !stop.Contains(w))
+            .Distinct(StringComparer.Ordinal)
+            .Take(12)
+            .ToList();
     }
 
     private static bool IsSameMessage(string reply, string userMessage)
@@ -494,11 +631,12 @@ public sealed class ReplyGenerationService : IReplyGenerationService
 
         var languageName = ReplyLanguageHelper.GetDisplayName(ReplyLanguageHelper.DetectLanguageCode(cleaned));
         sb.AppendLine($"Latest incoming message:\n\"{cleaned}\"");
-        sb.AppendLine($"Reply in {languageName} only. Do not translate — respond naturally in chat.");
+        sb.AppendLine($"Reply in {languageName} only. Do not translate or restate it — respond as the recipient in chat.");
+        sb.AppendLine("If the message teaches something, react to that content. Do not continue their curriculum or jump to a later topic for them.");
 
         if (input.Context.WhatsAppThread.Count > 0)
         {
-            sb.AppendLine("Full WhatsApp thread is included as prior chat messages (user=contact, assistant=you).");
+            sb.AppendLine("Prior WhatsApp thread is included for context only (user=contact, assistant=you). Reply to the Latest incoming message above, not to older thread turns.");
         }
         else if (input.Context.PreviousMessages.Count > 0)
         {
@@ -728,34 +866,6 @@ public sealed class ReplyGenerationService : IReplyGenerationService
 
     private static int CountMeaningfulWords(string text) =>
         text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-
-    private static string CleanMessageForGpt(string message)
-    {
-        if (string.IsNullOrWhiteSpace(message))
-            return string.Empty;
-
-        var cleaned = message.Trim();
-        cleaned = Regex.Replace(cleaned, @"\b\d{1,2}:\d{2}\s?(am|pm)?\b", " ", RegexOptions.IgnoreCase);
-        cleaned = Regex.Replace(cleaned, @"v'/|v'/", " ", RegexOptions.IgnoreCase);
-        cleaned = Regex.Replace(cleaned, @"\b\d{2,3}[A-Za-z]?\b", " ");
-        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim();
-
-        if (cleaned.Length <= 200)
-            return cleaned;
-
-        var sentences = Regex.Split(cleaned, @"(?<=[.!?])\s+")
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .ToList();
-
-        if (sentences.Count > 0)
-        {
-            var lastSentence = sentences[^1].Trim();
-            if (lastSentence.Length <= 200)
-                return lastSentence;
-        }
-
-        return cleaned[^200..].Trim();
-    }
 
     private static string StripCodeFences(string content)
     {

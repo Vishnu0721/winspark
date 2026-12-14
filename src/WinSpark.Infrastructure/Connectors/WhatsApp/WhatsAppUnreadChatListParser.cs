@@ -592,6 +592,17 @@ internal static class WhatsAppUnreadChatListParser
         };
     }
 
+    internal static string? ReadConversationHeader(
+        OcrExtractionResult ocr,
+        int windowWidth,
+        int windowHeight)
+    {
+        if (!HasRecognizedContent(ocr) || windowWidth <= 0 || windowHeight <= 0)
+            return null;
+
+        return TryParseConversationHeader(ocr.Lines, windowWidth, windowHeight);
+    }
+
     private static string? TryParseConversationHeader(
         IReadOnlyList<RecognizedTextLine> lines,
         int windowWidth,

@@ -18,9 +18,37 @@ public sealed class WhatsAppChatNameRulesTests
     [InlineData("v' doing")]
     [InlineData("✓✓ doing")]
     [InlineData("ok sir")]
+    [InlineData("V https:jpmc.fa.oraclecloud.com")]
     public void IsPickableChatName_RejectsSidebarPreviewNoise(string name)
     {
         Assert.False(WhatsAppChatNameRules.IsPickableChatName(name));
+    }
+
+    [Fact]
+    public void LooksLikeForeignWindowCapture_AllowsWhatsAppThreadWithHtmlMessages()
+    {
+        const string whatsAppWithCode =
+            "Chats\nPravallika\nType a message\ninitial-scale-1\nExternal CSS <link\nCan you fix this?";
+        Assert.True(WhatsAppOcrQualityHelper.HasWhatsAppWindowChrome(whatsAppWithCode));
+        Assert.False(WhatsAppOcrQualityHelper.LooksLikeForeignWindowCapture(whatsAppWithCode));
+    }
+
+    [Fact]
+    public void LooksLikeForeignWindowCapture_RejectsBrowserTabWithoutWhatsAppChrome()
+    {
+        const string browser =
+            "initial-scale-1\nCSS\nExternal CSS <link\nHEADER <header> >My Student";
+        Assert.False(WhatsAppOcrQualityHelper.HasWhatsAppWindowChrome(browser));
+        Assert.True(WhatsAppOcrQualityHelper.LooksLikeForeignWindowCapture(browser));
+    }
+
+    [Fact]
+    public void LooksLikeNonChatOcrDump_DetectsHtmlCssThreadCapture()
+    {
+        const string dump =
+            "Pravallika\ninitial-scale-1\nCSS\nExternal CSS <link\nHEADER <header>";
+        Assert.True(WhatsAppChatNameRules.LooksLikeNonChatOcrDump(dump));
+        Assert.False(WhatsAppChatNameRules.LooksLikeNonChatOcrDump("Can we meet tomorrow?"));
     }
 
     [Theory]

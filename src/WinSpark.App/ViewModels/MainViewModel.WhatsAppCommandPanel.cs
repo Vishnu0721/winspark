@@ -63,6 +63,27 @@ public partial class MainViewModel
 
     public bool ShowWhatsAppManualUnreadPanel => !IsWhatsAppFetchRelayEnabled;
 
+    /// <summary>True = webhook monitor (default). False = AI draft reply. Mutually exclusive UI.</summary>
+    [ObservableProperty] private bool _isWhatsAppWebhookAutomationSelected = true;
+
+    public bool IsWhatsAppAiReplySelected => !IsWhatsAppWebhookAutomationSelected;
+
+    public string WhatsAppMonitorIntroText =>
+        IsWhatsAppWebhookAutomationSelected
+            ? "Pick a chat, verify bindings, then enable monitoring."
+            : IsWhatsAppAiAutoSendEnabled
+                ? "Pick or type a chat, then Analyze — drafts send automatically. After send, monitor checks every 10s."
+                : "Pick or type a chat, then Analyze to draft a reply. Approve & Send when ready; monitor watches after send.";
+
+    partial void OnIsWhatsAppWebhookAutomationSelectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsWhatsAppAiReplySelected));
+        OnPropertyChanged(nameof(WhatsAppMonitorIntroText));
+        OnPropertyChanged(nameof(ObservationPanelSubtitle));
+        if (value)
+            StopWhatsAppAiReplyMonitorOnWebhookMode();
+    }
+
     partial void OnSelectedAppIsWhatsAppChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowObservationPanel));

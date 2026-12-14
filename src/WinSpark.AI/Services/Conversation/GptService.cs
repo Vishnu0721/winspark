@@ -169,11 +169,11 @@ public sealed class GptService : IGptService
     private static string BuildSystemPrompt(string languageName, bool strictRetry, bool hasThread) =>
         strictRetry
             ? AgentContext.DefaultSystemPrompt +
-              $"\nRETRY: Previous answer translated or used the wrong language. Reply ONLY in {languageName}. " +
-              "Give a natural conversational reply — not a translation."
+              $"\nRETRY: Previous answer translated, restated, or used the wrong language. Reply ONLY in {languageName}. " +
+              "Give a natural conversational reply to the latest message substance — not a translation and not a lecture continuation."
             : AgentContext.DefaultSystemPrompt +
               (hasThread
-                  ? $"\nYou are given the recent WhatsApp thread with roles (user = contact, assistant = you). Reply in {languageName} only to continue the conversation naturally."
+                  ? $"\nYou are given recent WhatsApp context (user = contact, assistant = you). Reply in {languageName} only to the latest incoming message as the recipient."
                   : $"\nThe latest incoming message is in {languageName}. Reply in {languageName} only — do not translate to English.");
 
     private static List<string> FilterPriorMessages(
@@ -200,8 +200,8 @@ public sealed class GptService : IGptService
     {
         var sb = new StringBuilder();
         sb.AppendLine($"Write your next WhatsApp reply in {languageName} only.");
-        sb.AppendLine("Use the full thread above for context. Reply directly to the latest incoming (user) message.");
-        sb.AppendLine("Do NOT translate — respond naturally as in chat.");
+        sb.AppendLine("Prior thread is context only. Reply directly to the latest incoming message below as the recipient.");
+        sb.AppendLine("Do NOT translate, restate, or continue their lecture / next topic for them.");
         sb.AppendLine();
         sb.AppendLine($"Latest incoming message to address:\n\"{incomingMessage.Trim()}\"");
         sb.AppendLine();
@@ -221,8 +221,8 @@ public sealed class GptService : IGptService
     {
         var sb = new StringBuilder();
         sb.AppendLine($"Write a natural WhatsApp reply in {languageName} only.");
-        sb.AppendLine("Do NOT translate the message — respond conversationally as you would in chat.");
-        sb.AppendLine("Address only the latest incoming message below.");
+        sb.AppendLine("Do NOT translate or restate the message — respond as the recipient in chat.");
+        sb.AppendLine("Address the latest incoming message substance below. Do not continue their lecture.");
 
         if (priorMessages.Count > 0)
         {

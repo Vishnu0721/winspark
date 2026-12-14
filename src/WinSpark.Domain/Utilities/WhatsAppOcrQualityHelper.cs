@@ -208,6 +208,40 @@ public static class WhatsAppOcrQualityHelper
                lower.Contains("type your message", StringComparison.Ordinal);
     }
 
+    /// <summary>True when full-window OCR still shows WhatsApp Desktop chrome (sidebar, compose, etc.).</summary>
+    public static bool HasWhatsAppWindowChrome(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        if (HasComposePlaceholder(text))
+            return true;
+
+        var lower = text.ToLowerInvariant();
+        return lower.Contains("chats", StringComparison.Ordinal) ||
+               lower.Contains("search or start", StringComparison.Ordinal) ||
+               lower.Contains("get whatsapp for windows", StringComparison.Ordinal) ||
+               (lower.Contains("whatsapp", StringComparison.Ordinal) &&
+                (lower.Contains("updates", StringComparison.Ordinal) ||
+                 lower.Contains("communities", StringComparison.Ordinal) ||
+                 lower.Contains("channels", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// True when OCR is from a foreign window (browser tab, IDE) — not when a WhatsApp chat
+    /// simply contains links or HTML in message text.
+    /// </summary>
+    public static bool LooksLikeForeignWindowCapture(string? rawOcr)
+    {
+        if (string.IsNullOrWhiteSpace(rawOcr))
+            return false;
+
+        if (HasWhatsAppWindowChrome(rawOcr))
+            return false;
+
+        return WhatsAppChatNameRules.LooksLikeNonChatOcrDump(rawOcr);
+    }
+
     /// <summary>WhatsApp multi-select toolbar ("0 selected", "2 selected") blocking the compose box.</summary>
     public static bool LooksLikeMessageSelectionBar(string? text)
     {
@@ -558,7 +592,7 @@ public static class WhatsAppOcrQualityHelper
             if (orderedThread[i].Sender != MessageSender.Contact)
                 continue;
 
-            var body = ExtractSenderReplyBody(orderedThread[i].Text);
+            var body = PreferFullIncomingBody(orderedThread[i].Text);
             if (IsValidIncomingReplyTarget(body))
             {
                 lastIndex = i;
@@ -585,13 +619,41 @@ public static class WhatsAppOcrQualityHelper
             if (orderedThread[i].Sender != MessageSender.Contact)
                 continue;
 
-            var body = ExtractSenderReplyBody(orderedThread[i].Text);
+            var body = PreferFullIncomingBody(orderedThread[i].Text);
             if (IsValidIncomingReplyTarget(body) &&
                 !parts.Any(p => p.Equals(body, StringComparison.OrdinalIgnoreCase)))
                 parts.Add(body);
         }
 
         return string.Join("\n", parts);
+    }
+
+    /// <summary>
+    /// Keep the full contact bubble for Analyze/reply. Only collapse to the last line when OCR
+    /// clearly shows a quoted stack (our prior reply + their new line).
+    /// </summary>
+    public static string PreferFullIncomingBody(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        if (LooksLikeQuotedReplyStack(text))
+            return ExtractSenderReplyBody(text);
+
+        return CleanMessageText(text);
+    }
+
+    private static bool LooksLikeQuotedReplyStack(string text)
+    {
+        var lines = text
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l.Length > 0)
+            .ToList();
+
+        if (lines.Count < 2)
+            return false;
+
+        return lines.Any(IsLikelyAssistantReply) || lines.Any(IsLikelyOurOutgoingReply);
     }
 
     public static string PickLatestContactMessage(IReadOnlyList<WhatsAppMessage> parsedMessages)

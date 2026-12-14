@@ -105,7 +105,7 @@ public sealed class ConversationIntelligenceWorkflow : IConversationIntelligence
             State = stateUpdate.State
         };
 
-        var reply = await _replyService.GenerateReplyAsync(replyInput, cancellationToken, maxAttempts: 1).ConfigureAwait(false);
+        var reply = await _replyService.GenerateReplyAsync(replyInput, cancellationToken, maxAttempts: 2).ConfigureAwait(false);
         var replyMs = stage.ElapsedMilliseconds;
         stage.Restart();
 

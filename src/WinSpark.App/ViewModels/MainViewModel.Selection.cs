@@ -26,7 +26,9 @@ public partial class MainViewModel
 
     public string ObservationPanelSubtitle =>
         SelectedAppIsWhatsApp
-            ? "Configure webhook polling and automatic message sending."
+            ? (IsWhatsAppWebhookAutomationSelected
+                ? "Configure webhook polling and automatic message sending."
+                : "Draft an AI reply from the open chat — you approve before anything is sent.")
             : SelectedAppIsBrowser
                 ? "Monitor to capture tabs and actions, then run them from winSpark."
                 : SelectedAppIsObserved

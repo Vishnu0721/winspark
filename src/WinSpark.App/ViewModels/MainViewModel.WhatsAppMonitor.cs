@@ -204,8 +204,9 @@ public partial class MainViewModel
             return;
 
         NewFetchGroupName = value.ChatName;
-        if (string.IsNullOrWhiteSpace(NewFetchUrl) ||
-            NewFetchUrl.Contains("localhost:5001", StringComparison.OrdinalIgnoreCase))
+        if (IsWhatsAppWebhookAutomationSelected &&
+            (string.IsNullOrWhiteSpace(NewFetchUrl) ||
+             NewFetchUrl.Contains("localhost:5001", StringComparison.OrdinalIgnoreCase)))
         {
             NewFetchUrl = FetchWebhookDefaults.MockUrlForGroup(value.ChatName);
         }

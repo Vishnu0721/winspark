@@ -76,12 +76,9 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
             return cachedSession;
         }
 
-        if (!WhatsAppConversationStateHelper.IsConversationOpen(captureHandle))
-        {
-            var skipped = BuildNoChatOpenSession(window, captureHandle, resolvedChatId);
-            _sessionService.Set(skipped);
-            return skipped;
-        }
+        // Do not abort on UIA/title IsConversationOpen. WhatsApp WebView2 often keeps the HWND
+        // title as "WhatsApp" and misses compose — screen OCR is the authority (same as send).
+        // Home screen is rejected after OCR via LooksLikeEmptyConversationPanel below.
 
         var screenOcr = await _ocrExtractor.ExtractAsync(
             captureHandle,
@@ -151,6 +148,15 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
             : await _fingerprintService.CaptureAsync(window, cancellationToken).ConfigureAwait(false);
         var chatName = ResolveChatName(chatId, window, screenOcr.RawOcrText, fingerprint);
         var trace = screenOcr.Trace;
+        var bounds = trace?.RegionBounds;
+        var headerFromOcr = string.Empty;
+        if (screenOcr.LastOcr is not null && bounds is { WindowWidth: > 0, WindowHeight: > 0 })
+        {
+            headerFromOcr = WhatsAppUnreadChatListParser.ReadConversationHeader(
+                    screenOcr.LastOcr, bounds.WindowWidth, bounds.WindowHeight)
+                ?? string.Empty;
+        }
+
         var threadMessages = parsedMessages
             .Where(m => !string.IsNullOrWhiteSpace(WhatsAppOcrQualityHelper.CleanMessageText(m.Text)))
             .Where(m => !WhatsAppOcrQualityHelper.IsGarbageMessage(m.Text))
@@ -207,7 +213,7 @@ public sealed class WhatsAppConversationPipelineService : IWhatsAppConversationP
             LatestMessage = latest,
             RawOcrText = screenOcr.RawOcrText,
             ParsedMessagesText = string.Join("\n", messages.TakeLast(10)),
-            ChatHeader = fingerprint.ChatName,
+            ChatHeader = !string.IsNullOrWhiteSpace(headerFromOcr) ? headerFromOcr : fingerprint.ChatName,
             ComposeAreaStatus = "Screen OCR (WebView2)",
             MessageCount = messages.Count,
             CaptureSource = screenOcr.Source,

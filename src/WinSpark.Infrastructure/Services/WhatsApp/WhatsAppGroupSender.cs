@@ -74,7 +74,8 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         string groupName,
         int trustedClickScreenX = 0,
         int trustedClickScreenY = 0,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool restoreWinSparkForeground = true)
     {
         if (string.IsNullOrWhiteSpace(groupName))
             return WhatsAppGroupBindingResolveResult.Failed(groupName, "Group name is empty.");
@@ -105,7 +106,8 @@ public sealed class WhatsAppGroupSender : IWhatsAppGroupSender
         }
         finally
         {
-            WhatsAppForegroundHelper.TryRestoreWinSpark(winSparkHandle, previousForeground);
+            if (restoreWinSparkForeground)
+                WhatsAppForegroundHelper.TryRestoreWinSpark(winSparkHandle, previousForeground);
         }
     }
 

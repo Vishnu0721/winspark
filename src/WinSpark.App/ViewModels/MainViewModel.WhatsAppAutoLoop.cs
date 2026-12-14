@@ -308,6 +308,19 @@ public partial class MainViewModel
         return !IncomingMessagesMatch(prior, latestIncoming);
     }
 
+    /// <summary>OCR/text only — ignores sidebar unread badges (used by AI reply monitor).</summary>
+    internal bool HasNewIncomingSinceReplyOcrOnly(string chatName, string latestIncoming)
+    {
+        var key = FindAwaitingSenderReplyKey(chatName);
+        if (key is null)
+            return true;
+
+        if (!_awaitingSenderReplyByChat.TryGetValue(key, out var prior))
+            return true;
+
+        return !IncomingMessagesMatch(prior, latestIncoming);
+    }
+
     private async Task SyncWhatsAppActiveChatNameAsync()
     {
         var handle = ResolveWhatsAppHandleForOperations();

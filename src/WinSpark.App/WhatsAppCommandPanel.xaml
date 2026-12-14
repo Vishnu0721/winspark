@@ -6,6 +6,7 @@
     <UserControl.Resources>
         <converters:InverseBoolConverter x:Key="InverseBool"/>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
+        <converters:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility"/>
 
         <!-- Dark console surface for activity log (matches winSpark sky/slate palette) -->
         <SolidColorBrush x:Key="ActivityLogBackgroundBrush" Color="#0F172A"/>
@@ -74,11 +75,48 @@
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource PrimaryBrush}"
                    Margin="0,0,0,4"/>
-        <TextBlock Text="Pick a chat, verify bindings, then enable monitoring."
+        <TextBlock Text="{Binding WhatsAppMonitorIntroText}"
                    Foreground="{DynamicResource TextSecondaryBrush}"
                    TextWrapping="Wrap"
-                   Margin="0,0,0,16"/>
+                   Margin="0,0,0,12"/>
 
+        <TextBlock Text="Choose a mode"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,8"/>
+        <UniformGrid Columns="2" Margin="0,0,0,16">
+            <RadioButton GroupName="WhatsAppWorkMode"
+                         IsChecked="{Binding IsWhatsAppWebhookAutomationSelected, Mode=TwoWay}"
+                         Margin="0,0,8,0"
+                         Padding="12,10"
+                         VerticalContentAlignment="Top">
+                <StackPanel>
+                    <TextBlock Text="Webhook automation"
+                               FontWeight="SemiBold"/>
+                    <TextBlock Text="Poll a URL and send into a bound chat."
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,4,0,0"/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton GroupName="WhatsAppWorkMode"
+                         IsChecked="{Binding IsWhatsAppWebhookAutomationSelected, Converter={StaticResource InverseBool}, Mode=TwoWay}"
+                         Margin="8,0,0,0"
+                         Padding="12,10"
+                         VerticalContentAlignment="Top">
+                <StackPanel>
+                    <TextBlock Text="AI generated reply"
+                               FontWeight="SemiBold"/>
+                    <TextBlock Text="Draft a reply from the chat. You approve before send."
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,4,0,0"/>
+                </StackPanel>
+            </RadioButton>
+        </UniformGrid>
+
+        <StackPanel Visibility="{Binding IsWhatsAppWebhookAutomationSelected, Converter={StaticResource BoolToVisibility}}">
         <!-- Chats (multiple groups / personal chats) -->
         <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,12" Padding="14">
             <StackPanel>
@@ -481,5 +519,126 @@
                 </Border>
             </StackPanel>
         </Expander>
+        </StackPanel>
+
+        <StackPanel Visibility="{Binding IsWhatsAppAiReplySelected, Converter={StaticResource BoolToVisibility}}">
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,12" Padding="14,12">
+                <StackPanel>
+                    <CheckBox Content="Monitor for new replies after send (every 10 seconds)"
+                              IsChecked="{Binding IsWhatsAppAiReplyMonitorEnabled, Mode=TwoWay}"
+                              Margin="0,0,0,6"/>
+                    <CheckBox Content="Auto send after draft (skip Approve &amp; Send)"
+                              IsChecked="{Binding IsWhatsAppAiAutoSendEnabled, Mode=TwoWay}"
+                              Margin="0,0,0,8"/>
+                    <TextBlock Text="{Binding WhatsAppAiReplyMonitorStatus}"
+                               FontSize="10"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,12" Padding="14">
+                <StackPanel>
+                    <TextBlock Text="Chat" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <WrapPanel Margin="0,0,0,8">
+                        <Button Content="Refresh chats"
+                                Style="{DynamicResource SecondaryButtonStyle}"
+                                Command="{Binding RefreshWhatsAppChatsCommand}"
+                                IsEnabled="{Binding IsRefreshingWhatsAppChats, Converter={StaticResource InverseBool}}"
+                                Padding="12,6"
+                                Margin="0,0,8,4"/>
+                        <TextBlock Text="{Binding WhatsAppChatScanStatus}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="480"/>
+                    </WrapPanel>
+                    <ListBox ItemsSource="{Binding WhatsAppChatThreads}"
+                             DisplayMemberPath="ChatName"
+                             SelectedItem="{Binding SelectedWhatsAppChat, Mode=TwoWay}"
+                             MaxHeight="140" Margin="0,0,0,8">
+                        <ListBox.Style>
+                            <Style TargetType="ListBox">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding WhatsAppChatListVisible}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ListBox.Style>
+                    </ListBox>
+                    <TextBox Text="{Binding NewFetchGroupName, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,4"
+                             ToolTip="Exact chat name as shown in WhatsApp"/>
+                    <TextBlock Text="Use the exact name from WhatsApp. Refresh chats if the picker is empty."
+                               FontSize="10"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{DynamicResource CardBorderStyle}" Padding="14">
+                <StackPanel>
+                    <TextBlock TextWrapping="Wrap"
+                               FontSize="11"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,0,10"
+                               Text="Analyze opens that chat if needed, captures the latest message, and drafts a reply. Webhook monitoring pauses while this runs. Use Approve &amp; Send unless Auto send is enabled. After send, monitor watches for new messages every 10s."/>
+                    <TextBlock Text="{Binding WhatsAppIntelligenceStatus}"
+                               TextWrapping="Wrap"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource AccentInfoBrush}"
+                               Margin="0,0,0,6"/>
+                    <TextBlock Text="{Binding WhatsAppExtractionStatus}"
+                               TextWrapping="Wrap"
+                               FontSize="11"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,0,8"
+                               Visibility="{Binding WhatsAppExtractionStatus, Converter={StaticResource StringNotEmptyToVisibility}}"/>
+                    <WrapPanel Margin="0,0,0,10">
+                        <Button Content="Analyze Conversation"
+                                Style="{DynamicResource PrimaryButtonStyle}"
+                                Command="{Binding AnalyzeWhatsAppConversationCommand}"
+                                IsEnabled="{Binding IsAnalyzingWhatsAppConversation, Converter={StaticResource InverseBool}}"
+                                Padding="12,6"
+                                Margin="0,0,8,6"/>
+                        <Button Content="Insert Draft"
+                                Style="{DynamicResource SecondaryButtonStyle}"
+                                Command="{Binding InsertWhatsAppDraftReplyCommand}"
+                                Padding="12,6"
+                                Margin="0,0,8,6"/>
+                        <Button Content="Approve &amp; Send"
+                                Style="{DynamicResource SecondaryButtonStyle}"
+                                Command="{Binding ApproveAndSendWhatsAppReplyCommand}"
+                                Padding="12,6"
+                                Margin="0,0,8,6"/>
+                        <Button Content="Edit Reply"
+                                Style="{DynamicResource SecondaryButtonStyle}"
+                                Command="{Binding EditWhatsAppDraftReplyCommand}"
+                                Padding="12,6"
+                                Margin="0,0,8,6"/>
+                        <Button Content="Reject"
+                                Style="{DynamicResource SecondaryButtonStyle}"
+                                Command="{Binding RejectWhatsAppDraftReplyCommand}"
+                                Padding="12,6"
+                                Margin="0,0,0,6"/>
+                    </WrapPanel>
+                    <TextBlock Text="Latest message" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
+                    <TextBlock Text="{Binding WhatsAppLatestMessagePreview}"
+                               TextWrapping="Wrap"
+                               FontSize="12"
+                               MinHeight="20"
+                               Margin="0,0,0,10"/>
+                    <TextBlock Text="Suggested reply (review before send)" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding WhatsAppDraftReplyText, UpdateSourceTrigger=PropertyChanged}"
+                             IsReadOnly="{Binding WhatsAppDraftReplyIsReadOnly}"
+                             MinHeight="72"
+                             TextWrapping="Wrap"
+                             AcceptsReturn="True"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
     </StackPanel>
 </UserControl>

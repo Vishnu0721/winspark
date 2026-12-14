@@ -768,6 +768,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _appIntelRefreshLock.Dispose();
         StopWhatsAppAutoLoopTimer();
         StopPassiveMonitoringTimer();
+        StopWhatsAppAiReplyMonitorTimer();
+        _aiReplyMonitorLock.Dispose();
         _whatsAppFetchRelayService.RelayStatusChanged -= OnFetchRelayStatusChanged;
         _whatsAppAutoLoopLock.Dispose();
     }

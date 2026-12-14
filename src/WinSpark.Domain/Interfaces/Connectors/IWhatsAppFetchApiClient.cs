@@ -16,7 +16,8 @@ public interface IWhatsAppGroupSender
         string groupName,
         int trustedClickScreenX = 0,
         int trustedClickScreenY = 0,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool restoreWinSparkForeground = true);
 
     Task<WhatsAppGroupSendResult> SendToGroupAsync(
         string groupName,

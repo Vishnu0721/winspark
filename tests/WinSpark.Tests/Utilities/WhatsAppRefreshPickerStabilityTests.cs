@@ -59,9 +59,21 @@ public sealed class WhatsAppRefreshPickerStabilityTests
     [InlineData("hii")]
     [InlineData("✓✓ done")]
     [InlineData("v' doing")]
+    [InlineData("V https:jpmc.fa.oraclecloud.com")]
+    [InlineData("V httpsjpmc.fa.oraclecloud.com")]
+    [InlineData("initial-scale-1")]
+    [InlineData("External CSS <link")]
     public void RefreshPicker_RejectsMessagePreviewRowsOnAnyMachine(string noise)
     {
         Assert.False(WhatsAppChatNameRules.IsPickableChatName(noise));
+    }
+
+    [Fact]
+    public void RefreshPicker_StripsGluedMessagePreviewAndKeepsContactName()
+    {
+        Assert.Equal("Kc Sir", WhatsAppChatNameRules.SanitizePickableChatName(
+            "Kc Sir Dear Students Greetings of t"));
+        Assert.True(WhatsAppChatNameRules.IsPickableChatName("Kc Sir Dear Students Greetings of t"));
     }
 
     [Theory]
